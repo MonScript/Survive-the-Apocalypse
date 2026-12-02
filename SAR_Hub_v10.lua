@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v12.lua - Kill Aura + Auto Pickup + Mob ESP + Item ESP + Player + Misc + Auto Save Config
+-- SAR_Hub_v14.lua - Kill Aura + Auto Pickup + Mob ESP + Item ESP + Player + Misc + Auto Save Config
 -- Game: Survive the Apocalypse
 -- Phím tắt mặc định ẩn/hiện UI: RightShift (đổi được trong tab Misc)
 -- Tự động lưu/tải cấu hình tại: workspace/SAR_Hub_Settings.json
@@ -43,9 +43,6 @@ local DEFAULT_CONFIG = {
     ExtendedRange = true,
     BaseRange = 20,
     SwingDelay = 0.15,
-    MaxHitTargets = 24,
-    BatchSize = 12,
-    BatchInterval = 0.04,
     MaxHitTargets = 24,         -- Giới hạn số quái gửi mỗi lần để tránh server/remote nghẽn khi có 100-200 quái
     BatchSize = 12,             -- Chia nhỏ danh sách quái thành từng lô nhỏ
     BatchInterval = 0.04,       -- Độ trễ nhỏ giữa các lô
@@ -54,6 +51,7 @@ local DEFAULT_CONFIG = {
     AutoPickup = true,
     AllItems = true,
     LastLoot = false,           -- Bật = chỉ nhặt danh sách vật phẩm cuối game (LastLootItems)
+    LastLootBattery = true,     -- Nhặt thêm Pin & Gói pin ("Battery", "Battery Pack") khi bật Last Loot
     PickupRadius = 25,
     PickupDelay = 0.2,
     UsePickUpRemote = true,
@@ -70,6 +68,8 @@ local DEFAULT_CONFIG = {
         "Molotov",
         "Flashbang",
         "Tear Gas",
+        "Battery",
+        "Battery Pack",
     },
     Whitelist = { "AA-12", "Fuel", "Scrap", "Bloxiade" },
     Blacklist = { "AC", "Airstrike", "Attack" },
@@ -285,7 +285,9 @@ local ITEM_CATEGORY_META = {
     Fuel = {
         Color = Color3.fromRGB(255, 215, 0),
         Keywords = {
-            "fuel", "gas", "gasoline", "petrol", "diesel", "jerrycan", "oil", "battery", "cell"
+            "fuel", "gas", "gasoline", "petrol", "diesel", "jerrycan", "oil", "battery", "cell",
+            "kerosene", "propane", "butane", "ethanol", "biofuel", "jetfuel", "jet fuel",
+            "canister", "tank", "drum", "barrel", "can"
         }
     },
     Abilities = {
@@ -611,6 +613,64 @@ local function clearAllItemESP()
     end
 end
 
+-- // LIỆT KÊ TẤT CẢ ITEM ĐƯỢC COI LÀ FUEL TRONG GAME //
+local function listAllFuelItems()
+    local found = {}
+    local seen = {}
+    local searchRoots = {
+        workspace:FindFirstChild("DroppedItems"),
+        ReplicatedStorage,
+        game:FindFirstChild("StarterPack"),
+        workspace,
+    }
+
+    local fuelMeta = ITEM_CATEGORY_META.Fuel
+    local function matchesFuelName(name)
+        local lower = string.lower(name)
+        for _, kw in ipairs(fuelMeta.Keywords) do
+            if string.find(lower, kw, 1, true) then
+                return true, kw
+            end
+        end
+        return false, nil
+    end
+
+    for _, root in ipairs(searchRoots) do
+        if root then
+            local targets = (root == workspace) and root:GetChildren() or root:GetDescendants()
+            for _, obj in ipairs(targets) do
+                if obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("ModuleScript") then
+                    local okMatch, matchedKw = matchesFuelName(obj.Name)
+                    if okMatch and not seen[obj.Name] then
+                        seen[obj.Name] = true
+                        table.insert(found, string.format("- %s [khớp: %s] (%s)", obj.Name, matchedKw, obj:GetFullName()))
+                    end
+                end
+            end
+        end
+    end
+
+    table.sort(found)
+    local report = {
+        "=== DANH SACH ITEM DUOC COI LA FUEL ===",
+        "Tu khoa Fuel: " .. table.concat(fuelMeta.Keywords, ", "),
+        "Tong so item quet thay: " .. tostring(#found),
+        "",
+    }
+    for _, line in ipairs(found) do
+        table.insert(report, line)
+    end
+
+    local textOut = table.concat(report, "\n")
+    print(textOut)
+    if typeof(writefile) == "function" then
+        pcall(writefile, "SAR_Fuel_Items.txt", textOut)
+    end
+    return found
+end
+
+getgenv().SAR_ListFuelItems = listAllFuelItems
+
 -- // HÀM HỖ TRỢ //
 local function getCharacter()
     local char = LocalPlayer.Character
@@ -630,11 +690,24 @@ local function isInList(name, list)
     return false
 end
 
+local function isBatteryLikeItem(itemName)
+    local lower = string.lower(itemName or "")
+    return string.find(lower, "battery", 1, true) ~= nil
+        or string.find(lower, "pin", 1, true) ~= nil
+        or string.find(lower, "cell", 1, true) ~= nil
+end
+
 local function shouldPickup(itemName)
     if isInList(itemName, cfg.Blacklist) then return false end
     if cfg.LastLoot then
         local lootList = cfg.LastLootItems or {}
-        return isInList(itemName, lootList)
+        if isInList(itemName, lootList) then
+            return true
+        end
+        if cfg.LastLootBattery and isBatteryLikeItem(itemName) then
+            return true
+        end
+        return false
     end
     if cfg.AllItems then return true end
     return isInList(itemName, cfg.Whitelist)
@@ -742,7 +815,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -80, 1, 0)
 Title.Position = UDim2.new(0, 12, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v10 | Auto-Save Config"
+Title.Text = "SAR HUB v14 | Auto-Save Config"
 Title.TextColor3 = Color3.fromRGB(235, 235, 245)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 14
@@ -895,7 +968,6 @@ MinBtn.MouseButton1Click:Connect(function()
     MinBtn.Text = minimized and "+" or "-"
 end)
 
--- Danh sách hàm refresh UI để khi Reset Default hoặc Load File tự cập nhật toàn bộ nút
 local UIRefreshers = {}
 
 local function refreshAllUI()
@@ -1075,6 +1147,7 @@ end)
 bindConfigToggle(PickupPage, "Bật Auto Pickup", "AutoPickup")
 bindConfigToggle(PickupPage, "Nhặt tất cả (All Items)", "AllItems")
 bindConfigToggle(PickupPage, "Last Loot (Chỉ đồ cuối game)", "LastLoot")
+bindConfigToggle(PickupPage, "Last Loot: Pin & Gói pin", "LastLootBattery")
 
 do
     local lootInfoRow = Instance.new("Frame")
@@ -1087,7 +1160,7 @@ do
     lootInfoTxt.Size = UDim2.new(1, -16, 1, 0)
     lootInfoTxt.Position = UDim2.new(0, 8, 0, 0)
     lootInfoTxt.BackgroundTransparency = 1
-    lootInfoTxt.Text = "Last Loot: Medkit, Bandage, Compound R/S/I, Grenade, Molotov, Flashbang, Tear Gas"
+    lootInfoTxt.Text = "Last Loot: Medkit, Bandage, Compound R/S/I, Grenade, Molotov, Flashbang, Tear Gas, Battery & Battery Pack"
     lootInfoTxt.TextColor3 = Color3.fromRGB(175, 175, 195)
     lootInfoTxt.Font = Enum.Font.Gotham
     lootInfoTxt.TextSize = 11
@@ -1122,6 +1195,15 @@ bindConfigToggle(ItemPage, "Bật Item ESP", "ItemESP", function(state)
 end)
 bindConfigToggle(ItemPage, "Item Chams (Tô màu xuyên tường)", "ItemChams")
 bindConfigToggle(ItemPage, "Hiện khoảng cách Item", "ItemShowDistance")
+addButton(ItemPage, "Liệt kê Fuel Items (Console/File)", function(btn)
+    local list = listAllFuelItems()
+    btn.Text = "Fuel Items: " .. tostring(#list) .. " (Đã lưu txt)"
+    task.delay(3, function()
+        if btn and btn.Parent then
+            btn.Text = "Liệt kê Fuel Items (Console/File)"
+        end
+    end)
+end)
 addStepper(ItemPage, "Item Fill Transparency", "ItemFillTransparency", 0, 1, 0.1, "")
 addStepper(ItemPage, "Item Outline Transparency", "ItemOutlineTransparency", 0, 1, 0.1, "")
 addStepper(ItemPage, "Item Max Distance", "ItemMaxDistance", 50, 2000, 50, " st")
@@ -1168,7 +1250,7 @@ addStepper(PlayerPage, "Fly Speed", "FlySpeed", 10, 300, 10, " st/s")
 bindConfigToggle(PlayerPage, "Auto Sprint", "AutoSprint")
 bindConfigToggle(PlayerPage, "Bunny Hop", "BunnyHop")
 
--- Controls Misc (Menu Keybind + Anti-AFK + Fullbright + Remove Fog + Save/Load Config)
+-- Controls Misc
 local listeningBind = false
 local bindBtn
 bindBtn = addButton(MiscPage, "Menu Keybind: " .. getToggleKeyLabel() .. " (Click đổi)", function(btn)
@@ -1261,10 +1343,28 @@ task.spawn(function()
             DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
 
             if hrp and DroppedItemsFolder then
-                for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
-                    if shouldPickup(item.Name) then
+                local candidates = {}
+                for _, child in ipairs(DroppedItemsFolder:GetChildren()) do
+                    table.insert(candidates, child)
+                    if child:IsA("Model") or child:IsA("Folder") then
+                        for _, sub in ipairs(child:GetChildren()) do
+                            if sub:IsA("Model") or sub:IsA("Tool") or sub:IsA("BasePart") then
+                                table.insert(candidates, sub)
+                            end
+                        end
+                    end
+                end
+
+                for _, item in ipairs(candidates) do
+                    local effectiveName = item.Name
+                    if isBatteryLikeItem(effectiveName) or (item.Parent and item.Parent ~= DroppedItemsFolder and isBatteryLikeItem(item.Parent.Name)) then
+                        if not isBatteryLikeItem(effectiveName) and item.Parent then
+                            effectiveName = item.Parent.Name
+                        end
+                    end
+                    if shouldPickup(effectiveName) then
                         local part = getItemPart(item)
-                        if part and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
+                        if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
                             if cfg.UsePickUpRemote and PickUpItemRemote then
                                 task.spawn(function()
                                     pcall(function() PickUpItemRemote:FireServer(item) end)
@@ -1759,4 +1859,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v12] Loaded! " .. (loadedSavedConfig and "Đã tự động tải cấu hình từ workspace/" .. CONFIG_FILE or "Đã tạo file cấu hình mặc định workspace/" .. CONFIG_FILE))
+print("[SAR Hub v14] Loaded! " .. (loadedSavedConfig and "Đã tự động tải cấu hình từ workspace/" .. CONFIG_FILE or "Đã tạo file cấu hình mặc định workspace/" .. CONFIG_FILE))
