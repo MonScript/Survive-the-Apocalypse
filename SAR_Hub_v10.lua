@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v14.lua - Kill Aura + Auto Pickup + Mob ESP + Item ESP + Player + Misc + Auto Save Config
+-- SAR_Hub_v15.lua - Kill Aura + Auto Pickup + Mob ESP + Item ESP + Player + Misc + Auto Save Config
 -- Game: Survive the Apocalypse
 -- Phím tắt mặc định ẩn/hiện UI: RightShift (đổi được trong tab Misc)
 -- Tự động lưu/tải cấu hình tại: workspace/SAR_Hub_Settings.json
@@ -49,9 +49,8 @@ local DEFAULT_CONFIG = {
 
     -- Auto Pickup
     AutoPickup = true,
-    AllItems = true,
-    LastLoot = false,           -- Bật = chỉ nhặt danh sách vật phẩm cuối game (LastLootItems)
-    LastLootBattery = true,     -- Nhặt thêm Pin & Gói pin ("Battery", "Battery Pack") khi bật Last Loot
+    AllItems = true,            -- Bật = nhặt tất cả vật phẩm (bao gồm cả Pin & Gói pin / Battery Pack)
+    LastLoot = false,           -- Bật = chỉ nhặt danh sách vật phẩm cuối game (bao gồm Pin & Battery Pack)
     PickupRadius = 25,
     PickupDelay = 0.2,
     UsePickUpRemote = true,
@@ -70,8 +69,17 @@ local DEFAULT_CONFIG = {
         "Tear Gas",
         "Battery",
         "Battery Pack",
+        "Gói pin",
+        "Pin",
     },
-    Whitelist = { "AA-12", "Fuel", "Scrap", "Bloxiade" },
+    Whitelist = {
+        "AA-12",
+        "Fuel",
+        "Scrap",
+        "Bloxiade",
+        "Battery",
+        "Battery Pack",
+    },
     Blacklist = { "AC", "Airstrike", "Attack" },
 
     -- Mob ESP (Chams + Box + Text)
@@ -176,6 +184,32 @@ local function requestAutoSave()
     end)
 end
 
+local function ensureBatteryEntriesInConfig()
+    local required = { "Battery", "Battery Pack", "Gói pin", "Pin" }
+    if type(cfg.LastLootItems) == "table" then
+        local exists = {}
+        for _, v in ipairs(cfg.LastLootItems) do
+            exists[string.lower(tostring(v))] = true
+        end
+        for _, req in ipairs(required) do
+            if not exists[string.lower(req)] then
+                table.insert(cfg.LastLootItems, req)
+            end
+        end
+    end
+    if type(cfg.Whitelist) == "table" then
+        local existsW = {}
+        for _, v in ipairs(cfg.Whitelist) do
+            existsW[string.lower(tostring(v))] = true
+        end
+        for _, req in ipairs({ "Battery", "Battery Pack" }) do
+            if not existsW[string.lower(req)] then
+                table.insert(cfg.Whitelist, req)
+            end
+        end
+    end
+end
+
 local function loadConfigFromFile()
     if not canSaveFiles or not isfile(CONFIG_FILE) then return false end
     local okRead, raw = pcall(readfile, CONFIG_FILE)
@@ -200,10 +234,12 @@ local function loadConfigFromFile()
             end
         end
     end
+    ensureBatteryEntriesInConfig()
     return true
 end
 
 local loadedSavedConfig = loadConfigFromFile()
+ensureBatteryEntriesInConfig()
 
 -- // DANH SÁCH PHÍM BIND ĐÓNG/MỞ MENU //
 local BINDABLE_KEYS = {
@@ -285,7 +321,8 @@ local ITEM_CATEGORY_META = {
     Fuel = {
         Color = Color3.fromRGB(255, 215, 0),
         Keywords = {
-            "fuel", "gas", "gasoline", "petrol", "diesel", "jerrycan", "oil", "battery", "cell",
+            "fuel", "gas", "gasoline", "petrol", "diesel", "jerrycan", "oil",
+            "battery", "battery pack", "pin", "gói pin", "cell",
             "kerosene", "propane", "butane", "ethanol", "biofuel", "jetfuel", "jet fuel",
             "canister", "tank", "drum", "barrel", "can"
         }
@@ -467,7 +504,6 @@ local function applyRemoveFog(removed)
     end
 end
 
--- Áp dụng ngay Fullbright / RemoveFog nếu file save trước đó đang bật
 if cfg.Fullbright then pcall(applyFullbright, true) end
 if cfg.RemoveFog then pcall(applyRemoveFog, true) end
 
@@ -697,20 +733,55 @@ local function isBatteryLikeItem(itemName)
         or string.find(lower, "cell", 1, true) ~= nil
 end
 
-local function shouldPickup(itemName)
-    if isInList(itemName, cfg.Blacklist) then return false end
+local function getItemDisplayOrLabelText(obj)
+    local names = { obj.Name }
+    if obj.Parent and obj.Parent ~= DroppedItemsFolder then
+        table.insert(names, obj.Parent.Name)
+    end
+    for _, attrName in ipairs({ "DisplayName", "ItemName", "Title", "Label" }) do
+        local attrVal = obj:GetAttribute(attrName)
+        if typeof(attrVal) == "string" and attrVal ~= "" then
+            table.insert(names, attrVal)
+        end
+    end
+    for _, desc in ipairs(obj:GetDescendants()) do
+        if desc:IsA("TextLabel") and desc.Text ~= "" then
+            table.insert(names, desc.Text)
+        elseif desc:IsA("StringValue") and desc.Value ~= "" then
+            table.insert(names, desc.Value)
+        end
+    end
+    return names
+end
+
+local function shouldPickupObject(obj)
+    local candidateNames = getItemDisplayOrLabelText(obj)
+    for _, n in ipairs(candidateNames) do
+        if isInList(n, cfg.Blacklist) then
+            return false
+        end
+    end
+
     if cfg.LastLoot then
         local lootList = cfg.LastLootItems or {}
-        if isInList(itemName, lootList) then
-            return true
-        end
-        if cfg.LastLootBattery and isBatteryLikeItem(itemName) then
-            return true
+        for _, n in ipairs(candidateNames) do
+            if isInList(n, lootList) or isBatteryLikeItem(n) then
+                return true
+            end
         end
         return false
     end
-    if cfg.AllItems then return true end
-    return isInList(itemName, cfg.Whitelist)
+
+    if cfg.AllItems then
+        return true
+    end
+
+    for _, n in ipairs(candidateNames) do
+        if isInList(n, cfg.Whitelist) then
+            return true
+        end
+    end
+    return false
 end
 
 local function getItemPart(obj)
@@ -815,7 +886,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -80, 1, 0)
 Title.Position = UDim2.new(0, 12, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v14 | Auto-Save Config"
+Title.Text = "SAR HUB v15 | Auto-Save Config"
 Title.TextColor3 = Color3.fromRGB(235, 235, 245)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 14
@@ -1143,15 +1214,14 @@ table.insert(UIRefreshers, function()
     priorityBtn.Text = "Ưu tiên: " .. cfg.TargetPriority
 end)
 
--- Controls Auto Pickup
+-- Controls Auto Pickup (Đã gộp Pin & Gói pin trực tiếp vào All Items và Last Loot)
 bindConfigToggle(PickupPage, "Bật Auto Pickup", "AutoPickup")
-bindConfigToggle(PickupPage, "Nhặt tất cả (All Items)", "AllItems")
+bindConfigToggle(PickupPage, "Nhặt tất cả (All Items + Pin/Pack)", "AllItems")
 bindConfigToggle(PickupPage, "Last Loot (Chỉ đồ cuối game)", "LastLoot")
-bindConfigToggle(PickupPage, "Last Loot: Pin & Gói pin", "LastLootBattery")
 
 do
     local lootInfoRow = Instance.new("Frame")
-    lootInfoRow.Size = UDim2.new(1, -6, 0, 44)
+    lootInfoRow.Size = UDim2.new(1, -6, 0, 46)
     lootInfoRow.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
     lootInfoRow.Parent = PickupPage
     Instance.new("UICorner", lootInfoRow).CornerRadius = UDim.new(0, 6)
@@ -1160,7 +1230,7 @@ do
     lootInfoTxt.Size = UDim2.new(1, -16, 1, 0)
     lootInfoTxt.Position = UDim2.new(0, 8, 0, 0)
     lootInfoTxt.BackgroundTransparency = 1
-    lootInfoTxt.Text = "Last Loot: Medkit, Bandage, Compound R/S/I, Grenade, Molotov, Flashbang, Tear Gas, Battery & Battery Pack"
+    lootInfoTxt.Text = "Last Loot: Medkit, Bandage, Compound R/S/I, Grenade, Molotov, Flashbang, Tear Gas, Battery & Battery Pack (Gói pin)"
     lootInfoTxt.TextColor3 = Color3.fromRGB(175, 175, 195)
     lootInfoTxt.Font = Enum.Font.Gotham
     lootInfoTxt.TextSize = 11
@@ -1334,8 +1404,49 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
 end))
 
 -- ============================================================================
--- LOGIC 1: AUTO PICKUP
+-- LOGIC 1: AUTO PICKUP (HỖ TRỢ ĐẦY ĐỦ PIN & BATTERY PACK TRONG CẢ ALL & LAST LOOT)
 -- ============================================================================
+local function tryPickupItem(item, part, hrp)
+    -- Thử cả item và Model/Tool cha (trường hợp Battery Pack gồm nhiều part/model con)
+    local targets = { item }
+    if item.Parent and item.Parent ~= DroppedItemsFolder and (item.Parent:IsA("Model") or item.Parent:IsA("Tool")) then
+        table.insert(targets, item.Parent)
+    end
+
+    for _, targetObj in ipairs(targets) do
+        if cfg.UsePickUpRemote and PickUpItemRemote then
+            task.spawn(function()
+                pcall(function() PickUpItemRemote:FireServer(targetObj) end)
+            end)
+        end
+        if cfg.UseBackpackRemote and AdjustBackpackRemote then
+            task.spawn(function()
+                pcall(function() AdjustBackpackRemote:FireServer(targetObj) end)
+            end)
+        end
+    end
+
+    if cfg.UseTouch and firetouchinterest and part then
+        task.spawn(function()
+            pcall(function()
+                firetouchinterest(hrp, part, 0)
+                task.wait()
+                firetouchinterest(hrp, part, 1)
+            end)
+        end)
+    end
+
+    if cfg.UsePrompt and fireproximityprompt then
+        local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
+            or (item.Parent and item.Parent ~= DroppedItemsFolder and item.Parent:FindFirstChildWhichIsA("ProximityPrompt", true))
+        if prompt then
+            task.spawn(function()
+                pcall(function() fireproximityprompt(prompt) end)
+            end)
+        end
+    end
+end
+
 task.spawn(function()
     while Running do
         if cfg.AutoPickup then
@@ -1343,55 +1454,32 @@ task.spawn(function()
             DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
 
             if hrp and DroppedItemsFolder then
+                local seen = {}
                 local candidates = {}
+
+                local function addCandidate(obj)
+                    if obj and not seen[obj] then
+                        seen[obj] = true
+                        table.insert(candidates, obj)
+                    end
+                end
+
                 for _, child in ipairs(DroppedItemsFolder:GetChildren()) do
-                    table.insert(candidates, child)
+                    addCandidate(child)
                     if child:IsA("Model") or child:IsA("Folder") then
-                        for _, sub in ipairs(child:GetChildren()) do
+                        for _, sub in ipairs(child:GetDescendants()) do
                             if sub:IsA("Model") or sub:IsA("Tool") or sub:IsA("BasePart") then
-                                table.insert(candidates, sub)
+                                addCandidate(sub)
                             end
                         end
                     end
                 end
 
                 for _, item in ipairs(candidates) do
-                    local effectiveName = item.Name
-                    if isBatteryLikeItem(effectiveName) or (item.Parent and item.Parent ~= DroppedItemsFolder and isBatteryLikeItem(item.Parent.Name)) then
-                        if not isBatteryLikeItem(effectiveName) and item.Parent then
-                            effectiveName = item.Parent.Name
-                        end
-                    end
-                    if shouldPickup(effectiveName) then
+                    if item.Parent and shouldPickupObject(item) then
                         local part = getItemPart(item)
                         if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
-                            if cfg.UsePickUpRemote and PickUpItemRemote then
-                                task.spawn(function()
-                                    pcall(function() PickUpItemRemote:FireServer(item) end)
-                                end)
-                            end
-                            if cfg.UseBackpackRemote and AdjustBackpackRemote then
-                                task.spawn(function()
-                                    pcall(function() AdjustBackpackRemote:FireServer(item) end)
-                                end)
-                            end
-                            if cfg.UseTouch and firetouchinterest then
-                                task.spawn(function()
-                                    pcall(function()
-                                        firetouchinterest(hrp, part, 0)
-                                        task.wait()
-                                        firetouchinterest(hrp, part, 1)
-                                    end)
-                                end)
-                            end
-                            if cfg.UsePrompt and fireproximityprompt then
-                                local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                if prompt then
-                                    task.spawn(function()
-                                        pcall(function() fireproximityprompt(prompt) end)
-                                    end)
-                                end
-                            end
+                            tryPickupItem(item, part, hrp)
                         end
                     end
                 end
@@ -1859,4 +1947,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v14] Loaded! " .. (loadedSavedConfig and "Đã tự động tải cấu hình từ workspace/" .. CONFIG_FILE or "Đã tạo file cấu hình mặc định workspace/" .. CONFIG_FILE))
+print("[SAR Hub v15] Loaded! " .. (loadedSavedConfig and "Đã tự động tải cấu hình từ workspace/" .. CONFIG_FILE or "Đã tạo file cấu hình mặc định workspace/" .. CONFIG_FILE))
