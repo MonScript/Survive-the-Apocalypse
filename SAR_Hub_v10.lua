@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v10.lua - Kill Aura + Auto Pickup + Mob ESP + Item ESP + Player + Misc + Auto Save Config
+-- SAR_Hub_v12.lua - Kill Aura + Auto Pickup + Mob ESP + Item ESP + Player + Misc + Auto Save Config
 -- Game: Survive the Apocalypse
 -- Phím tắt mặc định ẩn/hiện UI: RightShift (đổi được trong tab Misc)
 -- Tự động lưu/tải cấu hình tại: workspace/SAR_Hub_Settings.json
@@ -43,16 +43,34 @@ local DEFAULT_CONFIG = {
     ExtendedRange = true,
     BaseRange = 20,
     SwingDelay = 0.15,
+    MaxHitTargets = 24,
+    BatchSize = 12,
+    BatchInterval = 0.04,
+    MaxHitTargets = 24,         -- Giới hạn số quái gửi mỗi lần để tránh server/remote nghẽn khi có 100-200 quái
+    BatchSize = 12,             -- Chia nhỏ danh sách quái thành từng lô nhỏ
+    BatchInterval = 0.04,       -- Độ trễ nhỏ giữa các lô
 
     -- Auto Pickup
     AutoPickup = true,
     AllItems = true,
+    LastLoot = false,           -- Bật = chỉ nhặt danh sách vật phẩm cuối game (LastLootItems)
     PickupRadius = 25,
     PickupDelay = 0.2,
     UsePickUpRemote = true,
     UseBackpackRemote = true,
     UseTouch = true,
     UsePrompt = true,
+    LastLootItems = {
+        "Medkit",
+        "Bandage",
+        "Compound R",
+        "Compound S",
+        "Compound I",
+        "Grenade",
+        "Molotov",
+        "Flashbang",
+        "Tear Gas",
+    },
     Whitelist = { "AA-12", "Fuel", "Scrap", "Bloxiade" },
     Blacklist = { "AC", "Airstrike", "Attack" },
 
@@ -614,6 +632,10 @@ end
 
 local function shouldPickup(itemName)
     if isInList(itemName, cfg.Blacklist) then return false end
+    if cfg.LastLoot then
+        local lootList = cfg.LastLootItems or {}
+        return isInList(itemName, lootList)
+    end
     if cfg.AllItems then return true end
     return isInList(itemName, cfg.Whitelist)
 end
@@ -1038,6 +1060,8 @@ bindConfigToggle(CombatPage, "Hiện vòng tròn + Snapline", "ShowTargetIndicat
 bindConfigToggle(CombatPage, "Extended Range (+2 studs)", "ExtendedRange")
 addStepper(CombatPage, "Tầm đánh (Base Range)", "BaseRange", 4, 30, 2, " st")
 addStepper(CombatPage, "Tốc độ đánh (Delay)", "SwingDelay", 0.05, 1.0, 0.05, "s")
+addStepper(CombatPage, "Max Targets / Swing", "MaxHitTargets", 4, 100, 4, " mob")
+addStepper(CombatPage, "Batch Size", "BatchSize", 2, 50, 2, " mob")
 local priorityBtn = addButton(CombatPage, "Ưu tiên: " .. cfg.TargetPriority, function(btn)
     cfg.TargetPriority = (cfg.TargetPriority == "Nearest") and "LowestHP" or "Nearest"
     btn.Text = "Ưu tiên: " .. cfg.TargetPriority
@@ -1050,6 +1074,27 @@ end)
 -- Controls Auto Pickup
 bindConfigToggle(PickupPage, "Bật Auto Pickup", "AutoPickup")
 bindConfigToggle(PickupPage, "Nhặt tất cả (All Items)", "AllItems")
+bindConfigToggle(PickupPage, "Last Loot (Chỉ đồ cuối game)", "LastLoot")
+
+do
+    local lootInfoRow = Instance.new("Frame")
+    lootInfoRow.Size = UDim2.new(1, -6, 0, 44)
+    lootInfoRow.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
+    lootInfoRow.Parent = PickupPage
+    Instance.new("UICorner", lootInfoRow).CornerRadius = UDim.new(0, 6)
+
+    local lootInfoTxt = Instance.new("TextLabel")
+    lootInfoTxt.Size = UDim2.new(1, -16, 1, 0)
+    lootInfoTxt.Position = UDim2.new(0, 8, 0, 0)
+    lootInfoTxt.BackgroundTransparency = 1
+    lootInfoTxt.Text = "Last Loot: Medkit, Bandage, Compound R/S/I, Grenade, Molotov, Flashbang, Tear Gas"
+    lootInfoTxt.TextColor3 = Color3.fromRGB(175, 175, 195)
+    lootInfoTxt.Font = Enum.Font.Gotham
+    lootInfoTxt.TextSize = 11
+    lootInfoTxt.TextWrapped = true
+    lootInfoTxt.TextXAlignment = Enum.TextXAlignment.Left
+    lootInfoTxt.Parent = lootInfoRow
+end
 addStepper(PickupPage, "Phạm vi nhặt", "PickupRadius", 5, 100, 5, " st")
 addStepper(PickupPage, "Độ trễ nhặt", "PickupDelay", 0.05, 1.0, 0.05, "s")
 bindConfigToggle(PickupPage, "A1 - Remote (PickUpItem)", "UsePickUpRemote")
@@ -1333,16 +1378,44 @@ task.spawn(function()
                         local swingRemote = tool:FindFirstChild("Swing")
                         local hitRemote = tool:FindFirstChild("HitTargets")
 
+                        local maxTargets = math.max(1, math.floor(cfg.MaxHitTargets or 24))
+                        local batchSize = math.max(1, math.min(maxTargets, math.floor(cfg.BatchSize or 12)))
+                        local batchDelay = math.max(0.01, tonumber(cfg.BatchInterval) or 0.04)
+
                         local targetModels = {}
-                        for _, mob in ipairs(mobs) do
-                            table.insert(targetModels, mob.Model)
+                        local limit = math.min(#mobs, maxTargets)
+                        for i = 1, limit do
+                            local mObj = mobs[i].Model
+                            if mObj and mObj.Parent then
+                                table.insert(targetModels, mObj)
+                            end
                         end
 
-                        if swingRemote and swingRemote:IsA("RemoteEvent") then
-                            pcall(function() swingRemote:FireServer() end)
-                        end
-                        if hitRemote and hitRemote:IsA("RemoteEvent") then
-                            pcall(function() hitRemote:FireServer(targetModels) end)
+                        if #targetModels > 0 then
+                            if swingRemote and swingRemote:IsA("RemoteEvent") then
+                                pcall(function() swingRemote:FireServer() end)
+                            end
+
+                            if hitRemote and hitRemote:IsA("RemoteEvent") then
+                                for startIdx = 1, #targetModels, batchSize do
+                                    if not Running or not cfg.KillAura then break end
+                                    local chunk = {}
+                                    local endIdx = math.min(startIdx + batchSize - 1, #targetModels)
+                                    for idx = startIdx, endIdx do
+                                        local candidate = targetModels[idx]
+                                        local okMob, mHum = isValidMob(candidate)
+                                        if okMob and mHum.Health > 0 then
+                                            table.insert(chunk, candidate)
+                                        end
+                                    end
+                                    if #chunk > 0 then
+                                        pcall(function() hitRemote:FireServer(chunk) end)
+                                    end
+                                    if endIdx < #targetModels then
+                                        task.wait(batchDelay)
+                                    end
+                                end
+                            end
                         end
 
                         task.wait(cfg.SwingDelay)
@@ -1686,4 +1759,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v10] Loaded! " .. (loadedSavedConfig and "Đã tự động tải cấu hình từ workspace/" .. CONFIG_FILE or "Đã tạo file cấu hình mặc định workspace/" .. CONFIG_FILE))
+print("[SAR Hub v12] Loaded! " .. (loadedSavedConfig and "Đã tự động tải cấu hình từ workspace/" .. CONFIG_FILE or "Đã tạo file cấu hình mặc định workspace/" .. CONFIG_FILE))
