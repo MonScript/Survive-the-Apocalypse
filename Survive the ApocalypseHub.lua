@@ -1436,7 +1436,15 @@ local function shouldLootObject(obj, part)
     return false
 end
 
+local recentItemAttempt = setmetatable({}, { __mode = "k" })
+
 local function executePickup(item, part, hrp)
+    local now = os.clock()
+    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.45 then
+        return
+    end
+    recentItemAttempt[item] = now
+
     local targets = { item }
     if item.Parent and item.Parent ~= DroppedItemsFolder and (item.Parent:IsA("Model") or item.Parent:IsA("Tool")) then
         table.insert(targets, item.Parent)
@@ -1690,11 +1698,12 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- LOGIC 3, 4 & 5: ESP LIÊN TỤC (CÓ QUẢN LÝ GIỚI HẠN HIGHLIGHT CỦA ROBLOX) + MOVEMENT + ZONE
--- Roblox chỉ render tối đa ~31 Highlight cùng lúc; ưu tiên Zombies & Survivors trước,
--- sau đó đến các Item gần nhất trong phạm vi ESPMaxDistance để không bị mất Highlight hàng loạt.
+-- LOGIC 3, 4 & 5: ESP LIÊN TỤC (TỰ ĐỘNG ĐỒNG BỘ MỤC MỚI / SPAWN MỚI) + MOVEMENT + ZONE
 -- ============================================================================
-local MAX_ACTIVE_HIGHLIGHTS = 28
+local MAX_ACTIVE_HIGHLIGHTS = 30
+local ESPHolderFolder = Instance.new("Folder")
+ESPHolderFolder.Name = "SAR_ESP_Highlights"
+ESPHolderFolder.Parent = workspace
 
 local function ensureHighlight(map, keyObj, name)
     local hl = map[keyObj]
@@ -1702,7 +1711,7 @@ local function ensureHighlight(map, keyObj, name)
         hl = Instance.new("Highlight")
         hl.Name = name
         hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Parent = keyObj
+        hl.Parent = ESPHolderFolder
         map[keyObj] = hl
     end
     return hl
@@ -1807,6 +1816,28 @@ local function refreshESPContinuous()
         end
     end
 end
+
+-- Gắn listener ChildAdded trực tiếp trên Characters và DroppedItems để quái/item mới spawn lập tức có ESP
+local function attachContinuousSpawnWatchers()
+    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
+    DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
+    if CharactersFolder then
+        table.insert(Connections, CharactersFolder.ChildAdded:Connect(function()
+            if Running and cfg.ESPEnabled then
+                task.defer(function() pcall(refreshESPContinuous) end)
+            end
+        end))
+    end
+    if DroppedItemsFolder then
+        table.insert(Connections, DroppedItemsFolder.ChildAdded:Connect(function()
+            if Running and cfg.ESPEnabled then
+                task.defer(function() pcall(refreshESPContinuous) end)
+            end
+        end))
+    end
+end
+
+attachContinuousSpawnWatchers()
 
 -- Quét ESP liên tục mỗi nhịp để quái spawn mới hoặc di chuyển luôn có ESP
 task.spawn(function()
@@ -1923,6 +1954,9 @@ local function cleanup()
     table.clear(Connections)
     if ZoneVisualsFolder and ZoneVisualsFolder.Parent then
         pcall(function() ZoneVisualsFolder:Destroy() end)
+    end
+    if ESPHolderFolder and ESPHolderFolder.Parent then
+        pcall(function() ESPHolderFolder:Destroy() end)
     end
     if ScreenGui then pcall(function() ScreenGui:Destroy() end) end
 end
