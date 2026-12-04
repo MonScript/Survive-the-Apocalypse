@@ -1690,8 +1690,24 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- LOGIC 3, 4 & 5: ESP LIÊN TỤC + MOVEMENT + ZONE VISUALS
+-- LOGIC 3, 4 & 5: ESP LIÊN TỤC (CÓ QUẢN LÝ GIỚI HẠN HIGHLIGHT CỦA ROBLOX) + MOVEMENT + ZONE
+-- Roblox chỉ render tối đa ~31 Highlight cùng lúc; ưu tiên Zombies & Survivors trước,
+-- sau đó đến các Item gần nhất trong phạm vi ESPMaxDistance để không bị mất Highlight hàng loạt.
 -- ============================================================================
+local MAX_ACTIVE_HIGHLIGHTS = 28
+
+local function ensureHighlight(map, keyObj, name)
+    local hl = map[keyObj]
+    if not hl or not hl.Parent then
+        hl = Instance.new("Highlight")
+        hl.Name = name
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        hl.Parent = keyObj
+        map[keyObj] = hl
+    end
+    return hl
+end
+
 local function refreshESPContinuous()
     if not cfg.ESPEnabled then
         clearAllHighlights()
@@ -1702,7 +1718,11 @@ local function refreshESPContinuous()
     CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
     DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
 
+    local maxRange = math.max(10, tonumber(cfg.ESPMaxDistance) or 450)
+    local activeBudget = MAX_ACTIVE_HIGHLIGHTS
+
     local seenMobs = {}
+    local mobCandidates = {}
     local mobContainer = CharactersFolder or workspace
 
     for _, obj in ipairs(mobContainer:GetChildren()) do
@@ -1712,22 +1732,29 @@ local function refreshESPContinuous()
             if root and hum and hum.Health > 0 then
                 seenMobs[obj] = true
                 local dist = myHRP and (myHRP.Position - root.Position).Magnitude or 0
-                local hl = MobHighlightMap[obj]
-                if not hl or not hl.Parent then
-                    hl = Instance.new("Highlight")
-                    hl.Name = "SAR_Charm"
-                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    hl.Parent = obj
-                    MobHighlightMap[obj] = hl
-                end
-
-                if dist <= cfg.ESPMaxDistance then
-                    local charmCol = isSurvivorModel(obj) and SURVIVOR_LIGHT_BLUE or ZOMBIE_LIGHT_RED
-                    setHighlightState(obj, hl, true, charmCol)
+                if dist <= maxRange then
+                    table.insert(mobCandidates, {
+                        Model = obj,
+                        Dist = dist,
+                        Color = isSurvivorModel(obj) and SURVIVOR_LIGHT_BLUE or ZOMBIE_LIGHT_RED,
+                    })
                 else
-                    setHighlightState(obj, hl, false, ZOMBIE_LIGHT_RED)
+                    local hl = MobHighlightMap[obj]
+                    if hl then setHighlightState(obj, hl, false, ZOMBIE_LIGHT_RED) end
                 end
             end
+        end
+    end
+
+    table.sort(mobCandidates, function(a, b) return a.Dist < b.Dist end)
+
+    for _, entry in ipairs(mobCandidates) do
+        local hl = ensureHighlight(MobHighlightMap, entry.Model, "SAR_MobCharm")
+        if activeBudget > 0 then
+            activeBudget = activeBudget - 1
+            setHighlightState(entry.Model, hl, true, entry.Color)
+        else
+            setHighlightState(entry.Model, hl, false, entry.Color)
         end
     end
 
@@ -1739,6 +1766,7 @@ local function refreshESPContinuous()
     end
 
     local seenItems = {}
+    local itemCandidates = {}
     if DroppedItemsFolder then
         for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
             local part = getItemPart(item)
@@ -1746,22 +1774,29 @@ local function refreshESPContinuous()
                 seenItems[item] = true
                 local dist = myHRP and (myHRP.Position - part.Position).Magnitude or 0
                 local _, catColor = classifyItemCategory(item)
-
-                local hl = ItemHighlightMap[item]
-                if not hl or not hl.Parent then
-                    hl = Instance.new("Highlight")
-                    hl.Name = "SAR_ItemCharm"
-                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    hl.Parent = item
-                    ItemHighlightMap[item] = hl
-                end
-
-                if dist <= cfg.ItemMaxDistance then
-                    setHighlightState(item, hl, true, catColor)
+                if dist <= maxRange then
+                    table.insert(itemCandidates, {
+                        Item = item,
+                        Dist = dist,
+                        Color = catColor,
+                    })
                 else
-                    setHighlightState(item, hl, false, catColor)
+                    local hl = ItemHighlightMap[item]
+                    if hl then setHighlightState(item, hl, false, catColor) end
                 end
             end
+        end
+    end
+
+    table.sort(itemCandidates, function(a, b) return a.Dist < b.Dist end)
+
+    for _, entry in ipairs(itemCandidates) do
+        local hl = ensureHighlight(ItemHighlightMap, entry.Item, "SAR_ItemCharm")
+        if activeBudget > 0 then
+            activeBudget = activeBudget - 1
+            setHighlightState(entry.Item, hl, true, entry.Color)
+        else
+            setHighlightState(entry.Item, hl, false, entry.Color)
         end
     end
 
