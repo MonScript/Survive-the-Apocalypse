@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v17.lua - Galaxy Dark UI + Auto Loot (Wiki Categories + Backpack Lock + 10x Cap + Zone)
+-- SAR_Hub_v18.lua - Galaxy Dark UI + Auto Loot (Wiki Categories + Backpack Lock + 10x Cap + Zone)
 --                     + Kill Aura + Auto Click + Continuous Light Chams ESP + Fixed Speed + Misc
 -- Game: Survive the Apocalypse
 -- ============================================================================
@@ -47,7 +47,6 @@ local DEFAULT_CONFIG = {
         Food = false,           -- Đồ ăn (toàn bộ mục Food)
         Weapons = false,        -- Vũ khí (toàn bộ mục Gun tính chung cả Melee)
         Medical = false,        -- Máu (toàn bộ mục Medkit tính luôn cả Compounds)
-        Fuels = false,          -- Xăng (toàn bộ mục Fuels - yêu cầu cầm Backpack trừ khi NoBackpackMode + LootAll)
         Scraps = false,         -- Phế liệu (toàn bộ mục Scraps - yêu cầu cầm Backpack trừ khi NoBackpackMode + LootAll)
         Batteries = false,      -- Pin (toàn bộ mục Batteries - yêu cầu cầm Backpack trừ khi NoBackpackMode + LootAll)
         Blueprints = false,     -- Bản vẽ (toàn bộ * Blueprint)
@@ -1105,12 +1104,11 @@ bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", 
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 120, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.05, 1.0, 0.05, "s")
 
-addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (FUELS / SCRAPS / BATTERIES CẦN BACKPACK)")
+addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS / BATTERIES CẦN BACKPACK | FUEL LOOT TAY)")
 local lootCatDefs = {
     { key = "Food",       label = "Đồ ăn (Food)" },
     { key = "Weapons",    label = "Vũ khí (Gun + Melee)" },
     { key = "Medical",    label = "Máu (Medkit + Compounds)" },
-    { key = "Fuels",      label = "Xăng (Fuels - Cần cầm Backpack)" },
     { key = "Scraps",     label = "Phế liệu (Scraps - Cần cầm Backpack)" },
     { key = "Batteries",  label = "Pin (Batteries / Battery Pack - Cần cầm Backpack)" },
     { key = "Blueprints", label = "Bản vẽ (Tất cả * Blueprint)" },
@@ -1413,13 +1411,19 @@ local function shouldLootObject(obj, part)
     end
 
     local cat = classifyItemCategory(obj)
+
+    -- Loại bỏ hoàn toàn Fuels khỏi Auto Loot (cả Loot tất cả lẫn Loot theo mục) để người chơi loot thủ công, tránh biến mất Fuel
+    if cat == "Fuels" then
+        return false
+    end
+
     local holdingBackpack = isHoldingBackpack()
 
     -- Mode đặc biệt ở dưới cùng Auto Loot: chỉ áp dụng cho "Loot tất cả item" (LootAll)
     local bypassBackpackForAll = (cfg.LootAll and cfg.NoBackpackMode)
 
-    -- Yêu cầu cầm Backpack cho 3 mục Fuels / Scraps / Batteries (trừ khi bật NoBackpackMode khi đang LootAll)
-    local needsBackpack = (cat == "Fuels" or cat == "Scraps" or cat == "Batteries")
+    -- Yêu cầu cầm Backpack cho Scraps / Batteries (trừ khi bật NoBackpackMode khi đang LootAll)
+    local needsBackpack = (cat == "Scraps" or cat == "Batteries")
     if needsBackpack and not holdingBackpack and not bypassBackpackForAll then
         return false
     end
@@ -1513,13 +1517,6 @@ task.spawn(function()
 
                 for _, child in ipairs(DroppedItemsFolder:GetChildren()) do
                     addCandidate(child)
-                    if child:IsA("Model") or child:IsA("Folder") then
-                        for _, sub in ipairs(child:GetDescendants()) do
-                            if sub:IsA("Model") or sub:IsA("Tool") or sub:IsA("BasePart") then
-                                addCandidate(sub)
-                            end
-                        end
-                    end
                 end
 
                 for _, item in ipairs(candidates) do
@@ -1778,12 +1775,12 @@ local function refreshESPContinuous()
     local itemCandidates = {}
     if DroppedItemsFolder then
         for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
-            local part = getItemPart(item)
+            local part = item:IsA("BasePart") and item or item.PrimaryPart or item:FindFirstChild("MainPart") or item:FindFirstChild("Handle") or item:FindFirstChildWhichIsA("BasePart")
             if part and part.Parent then
                 seenItems[item] = true
                 local dist = myHRP and (myHRP.Position - part.Position).Magnitude or 0
-                local _, catColor = classifyItemCategory(item)
                 if dist <= maxRange then
+                    local _, catColor = classifyItemCategory(item)
                     table.insert(itemCandidates, {
                         Item = item,
                         Dist = dist,
@@ -1791,7 +1788,7 @@ local function refreshESPContinuous()
                     })
                 else
                     local hl = ItemHighlightMap[item]
-                    if hl then setHighlightState(item, hl, false, catColor) end
+                    if hl then setHighlightState(item, hl, false, CATEGORY_COLORS.Other) end
                 end
             end
         end
@@ -1817,35 +1814,13 @@ local function refreshESPContinuous()
     end
 end
 
--- Gắn listener ChildAdded trực tiếp trên Characters và DroppedItems để quái/item mới spawn lập tức có ESP
-local function attachContinuousSpawnWatchers()
-    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
-    DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
-    if CharactersFolder then
-        table.insert(Connections, CharactersFolder.ChildAdded:Connect(function()
-            if Running and cfg.ESPEnabled then
-                task.defer(function() pcall(refreshESPContinuous) end)
-            end
-        end))
-    end
-    if DroppedItemsFolder then
-        table.insert(Connections, DroppedItemsFolder.ChildAdded:Connect(function()
-            if Running and cfg.ESPEnabled then
-                task.defer(function() pcall(refreshESPContinuous) end)
-            end
-        end))
-    end
-end
-
-attachContinuousSpawnWatchers()
-
--- Quét ESP liên tục mỗi nhịp để quái spawn mới hoặc di chuyển luôn có ESP
+-- Quét ESP định kỳ nhẹ nhàng (0.35s/lần, không chạy trong RenderStepped để tránh tụt FPS khi có 700+ vật phẩm)
 task.spawn(function()
     while Running do
         if cfg.ESPEnabled then
             pcall(refreshESPContinuous)
         end
-        task.wait(0.15)
+        task.wait(0.35)
     end
 end)
 
@@ -1853,10 +1828,6 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
     if not Running then return end
 
     local char, myHRP, hum = getCharacter()
-
-    if cfg.ESPEnabled then
-        pcall(refreshESPContinuous)
-    end
 
     if cfg.SeeZone or activeDraftZoneStart then
         pcall(updateZoneVisuals)
@@ -1968,4 +1939,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v17] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v18] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
