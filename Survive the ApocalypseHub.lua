@@ -1,8 +1,8 @@
 -- ============================================================================
--- SAR_Hub_v24.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- SAR_Hub_v26.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
---                     + Bring All Item (Continuous CFrame Pin + Dwell & Step Delay)
---                     + Instant Full-Map ESP + Clean Kill Aura + Fixed Speed/BunnyHop + Zone
+--                     + Instant Full-Map ESP + Clean Kill Aura
+--                     + Fixed Speed Hack Restore + Pulse Speed (2s Boost / 2.5s Rest) + Zone
 -- Game: Survive the Apocalypse (PlaceId: 80541014082159)
 -- ============================================================================
 
@@ -33,7 +33,7 @@ local canSaveFiles = (typeof(writefile) == "function" and typeof(readfile) == "f
 local DEFAULT_CONFIG = {
     AutoSave = true,
 
-    -- Mục 1: Auto Loot & Bring All Item
+    -- Mục 1: Auto Loot
     LootEnabled = false,
     LootAll = false,
     LootByCategory = false,
@@ -44,13 +44,6 @@ local DEFAULT_CONFIG = {
     UseBackpackRemote = true,
     UseTouch = true,
     UsePrompt = true,
-
-    -- Bring All Item (Ghim tọa độ liên tục tại cụm item trong suốt Dwell Delay để loot kịp trước khi snapback)
-    BringAllItems = false,
-    BringClusterRadius = 28,
-    BringDwellDelay = 0.45,
-    BringStepDelay = 0.15,
-    BringStopAfterPass = true,
 
     LootCategories = {
         Food = false,
@@ -100,9 +93,13 @@ local DEFAULT_CONFIG = {
         Structures = false,
     },
 
-    -- Mục 4: Player Movement
+    -- Mục 4: Player Movement (Speed Hack trả về gốc khi tắt + Pulse Speed theo nhịp)
     SpeedHack = false,
     WalkSpeed = 32,
+    PulseSpeed = false,
+    PulseWalkSpeed = 40,
+    PulseActiveTime = 2.0,
+    PulseRestTime = 2.5,
     InfJump = false,
     NoClip = false,
     Fly = false,
@@ -298,7 +295,6 @@ local function loadConfigFromFile()
             end
         end
     end
-    cfg.BringAllItems = false
     return true
 end
 
@@ -1110,10 +1106,15 @@ end
 registerAllExistingWorldEntities()
 hookInstantESPListeners()
 
--- // MOVEMENT //
+-- // MOVEMENT (FIX SPEED HACK TRẢ VỀ TỐC ĐỘ GỐC + PULSE SPEED THEO NHỊP 2s/2.5s) //
 local savedCanCollide = {}
 local flyBodyVel, flyBodyGyro
-local speedWasActive = false
+local speedWasApplied = false
+local capturedBaseWalkSpeed = nil
+local DEFAULT_GAME_WALKSPEED = 16
+
+local pulseCycleStart = 0
+local pulseIsBoosting = false
 
 local function stopFly()
     if flyBodyVel then pcall(function() flyBodyVel:Destroy() end) flyBodyVel = nil end
@@ -1133,14 +1134,27 @@ local function restoreNoClip()
     table.clear(savedCanCollide)
 end
 
-local function releaseSpeedOverride()
-    speedWasActive = false
+local function restoreWalkSpeedToOriginal()
+    local _, _, hum = getCharacter()
+    local targetBase = capturedBaseWalkSpeed or DEFAULT_GAME_WALKSPEED
+    -- Nếu giá trị lưu trước đó vô tình bị dính giá trị hack cao bất thường thì đưa về chuẩn 16
+    if targetBase > 24 then
+        targetBase = DEFAULT_GAME_WALKSPEED
+    end
+    if hum and hum.Parent then
+        pcall(function()
+            hum.WalkSpeed = targetBase
+        end)
+    end
+    speedWasApplied = false
+    capturedBaseWalkSpeed = nil
+    pulseIsBoosting = false
 end
 
 local function resetMovementDefaults()
     stopFly()
     restoreNoClip()
-    releaseSpeedOverride()
+    restoreWalkSpeedToOriginal()
 end
 
 table.insert(Connections, UserInputService.JumpRequest:Connect(function()
@@ -1206,7 +1220,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v24  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v26  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1539,20 +1553,13 @@ end
 -- NỘI DUNG TỪNG TAB
 -- ============================================================================
 
--- // TAB 1: AUTO LOOT & BRING ALL ITEM //
+-- // TAB 1: AUTO LOOT //
 addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI & LOG DATA - ĐÃ BỎ FUEL)")
 bindConfigToggle(LootPage, "Loot Item (On/Off)", "LootEnabled")
 bindConfigToggle(LootPage, "Loot tất cả item (All Items - Trừ Fuel)", "LootAll")
 bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", "LootByCategory")
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 150, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.02, 1.0, 0.02, "s")
-
-addSectionHeader(LootPage, "BRING ALL ITEM (GHIM VỊ TRÍ TẠI CỤM ITEM ĐỂ LOOT TRƯỚC KHI GIẬT VỀ)")
-bindConfigToggle(LootPage, "Bring All Item (Bật dịch chuyển & ghim từng cụm item)", "BringAllItems")
-addStepper(LootPage, "Phạm vi gom cụm (Cluster Radius)", "BringClusterRadius", 12, 80, 4, " st")
-addStepper(LootPage, "Thời gian dừng/ghim tại cụm (Dwell Delay)", "BringDwellDelay", 0.20, 1.50, 0.05, "s")
-addStepper(LootPage, "Độ trễ chuyển cụm (Step Delay)", "BringStepDelay", 0.05, 0.80, 0.05, "s")
-bindConfigToggle(LootPage, "Tự tắt Bring All sau 1 vòng quét bản đồ", "BringStopAfterPass")
 
 addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS & PIN CẦN BALO | ARMOR/BALO/GAS MASK GIỚI HẠN 10X)")
 local lootCatDefs = {
@@ -1681,14 +1688,38 @@ for _, info in ipairs(espItemDefs) do
     )
 end
 
--- // TAB 4: PLAYER //
-addSectionHeader(PlayerPage, "PLAYER MOVEMENT")
-bindConfigToggle(PlayerPage, "Speed Hack", "SpeedHack", function(state)
-    if not state then
-        releaseSpeedOverride()
+-- // TAB 4: PLAYER (SPEED HACK TRẢ VỀ GỐC + PULSE SPEED THEO NHỊP) //
+addSectionHeader(PlayerPage, "SPEED HACK (CỐ ĐỊNH - TỰ TRẢ VỀ TỐC ĐỘ GỐC KHI TẮT)")
+bindConfigToggle(PlayerPage, "Speed Hack (Cố định)", "SpeedHack", function(state)
+    if state then
+        if cfg.PulseSpeed then
+            cfg.PulseSpeed = false
+            refreshAllUI()
+        end
+    else
+        restoreWalkSpeedToOriginal()
     end
 end)
-addStepper(PlayerPage, "Walk Speed", "WalkSpeed", 16, 220, 4, " st/s")
+addStepper(PlayerPage, "Walk Speed (Speed Hack)", "WalkSpeed", 16, 220, 4, " st/s")
+
+addSectionHeader(PlayerPage, "PULSE SPEED (TĂNG TỐC TẠM THỜI THEO NHỊP - TRÁNH GIẬT LÙI)")
+bindConfigToggle(PlayerPage, "Pulse Speed (Tăng tốc theo nhịp & tự nghỉ)", "PulseSpeed", function(state)
+    if state then
+        if cfg.SpeedHack then
+            cfg.SpeedHack = false
+            refreshAllUI()
+        end
+        pulseCycleStart = os.clock()
+        pulseIsBoosting = true
+    else
+        restoreWalkSpeedToOriginal()
+    end
+end)
+addStepper(PlayerPage, "Pulse Walk Speed (Tốc độ nhịp)", "PulseWalkSpeed", 18, 120, 2, " st/s")
+addStepper(PlayerPage, "Thời gian tăng tốc (Active Time)", "PulseActiveTime", 0.5, 5.0, 0.25, "s")
+addStepper(PlayerPage, "Thời gian nghỉ (Rest Time)", "PulseRestTime", 1.0, 6.0, 0.5, "s")
+
+addSectionHeader(PlayerPage, "DI CHUYỂN KHÁC")
 bindConfigToggle(PlayerPage, "Inf Jump", "InfJump")
 bindConfigToggle(PlayerPage, "NoClip", "NoClip", function(state)
     if not state then restoreNoClip() end
@@ -1894,9 +1925,9 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
 end))
 
 -- ============================================================================
--- LOGIC 1: AUTO LOOT + FIXED 10X/OWNED LIMIT + BRING ALL ITEM (CONTINUOUS PIN)
+-- LOGIC 1: AUTO LOOT + FIXED 10X/OWNED LIMIT
 -- ============================================================================
-local function shouldLootObject(obj, part, forceAllForBring)
+local function shouldLootObject(obj, part)
     if not obj or not obj.Parent or not part or not part.Parent then
         return false
     end
@@ -1915,14 +1946,14 @@ local function shouldLootObject(obj, part, forceAllForBring)
 
     local cat = classifyLootCategory(obj)
     local holdingBackpack = isHoldingBackpack()
-    local bypassBackpackForAll = ((cfg.LootAll or forceAllForBring) and cfg.NoBackpackMode)
+    local bypassBackpackForAll = (cfg.LootAll and cfg.NoBackpackMode)
     local needsBackpack = (cat == "Scraps" or cat == "Batteries")
 
     if needsBackpack and not holdingBackpack and not bypassBackpackForAll then
         return false
     end
 
-    if cfg.LootAll or forceAllForBring then
+    if cfg.LootAll then
         return true
     end
 
@@ -1948,9 +1979,9 @@ local function triggerDragDetectorIfPresent(rootObj)
     end
 end
 
-local function executePickup(item, part, hrp, ignoreCooldown)
+local function executePickup(item, part, hrp)
     local now = os.clock()
-    if not ignoreCooldown and recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.14 then
+    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.14 then
         return
     end
     recentItemAttempt[item] = now
@@ -2005,7 +2036,6 @@ local function collectDroppedItems()
     return results
 end
 
--- Vòng lặp Auto Loot thường
 task.spawn(function()
     while Running do
         if cfg.LootEnabled then
@@ -2018,8 +2048,8 @@ task.spawn(function()
                 for _, item in ipairs(items) do
                     local part = getTargetPart(item)
                     if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
-                        if shouldLootObject(item, part, false) then
-                            executePickup(item, part, hrp, false)
+                        if shouldLootObject(item, part) then
+                            executePickup(item, part, hrp)
                             batchCount = batchCount + 1
                             if batchCount >= 12 then
                                 batchCount = 0
@@ -2031,144 +2061,6 @@ task.spawn(function()
             end
         end
         task.wait(math.max(0.02, tonumber(cfg.PickupDelay) or 0.08))
-    end
-end)
-
--- Vòng lặp Bring All Item (Ghim CFrame liên tục trong suốt Dwell Delay + chờ item biến mất trước khi sang cụm mới)
-local activeBringPinPos = nil
-
-local function buildBringItemClusters(hrp)
-    local validEntries = {}
-    local items = collectDroppedItems()
-    local useFallbackAll = (not cfg.LootAll and not cfg.LootByCategory)
-
-    for _, item in ipairs(items) do
-        local part = getTargetPart(item)
-        if part and part.Parent and shouldLootObject(item, part, useFallbackAll) then
-            table.insert(validEntries, {
-                Item = item,
-                Part = part,
-                Pos = part.Position,
-                Dist = (hrp.Position - part.Position).Magnitude,
-            })
-        end
-    end
-
-    table.sort(validEntries, function(a, b) return a.Dist < b.Dist end)
-
-    local clusterRadius = math.max(8, tonumber(cfg.BringClusterRadius) or 28)
-    local clusters = {}
-
-    for _, entry in ipairs(validEntries) do
-        local placed = false
-        for _, cl in ipairs(clusters) do
-            if (cl.Center - entry.Pos).Magnitude <= clusterRadius then
-                table.insert(cl.Entries, entry)
-                placed = true
-                break
-            end
-        end
-        if not placed then
-            table.insert(clusters, {
-                Center = entry.Pos,
-                Entries = { entry },
-            })
-        end
-    end
-
-    return clusters, useFallbackAll
-end
-
-local function hasRemainingLootableInRadius(centerPos, scanRadius, useFallbackAll)
-    for _, item in ipairs(collectDroppedItems()) do
-        local p = getTargetPart(item)
-        if p and p.Parent and (centerPos - p.Position).Magnitude <= scanRadius then
-            if shouldLootObject(item, p, useFallbackAll) then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-task.spawn(function()
-    while Running do
-        if cfg.BringAllItems then
-            local _, hrp, hum = getCharacter()
-            DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
-
-            if hrp and hum and hum.Health > 0 and DroppedItemsFolder then
-                local clusters, useFallbackAll = buildBringItemClusters(hrp)
-                local dwellDelay = math.max(0.20, tonumber(cfg.BringDwellDelay) or 0.45)
-                local stepDelay = math.max(0.05, tonumber(cfg.BringStepDelay) or 0.15)
-                local scanRadius = math.max(cfg.PickupRadius, tonumber(cfg.BringClusterRadius) or 28)
-
-                for _, cl in ipairs(clusters) do
-                    if not Running or not cfg.BringAllItems then break end
-
-                    local targetPart = nil
-                    for _, entry in ipairs(cl.Entries) do
-                        if entry.Item and entry.Item.Parent and entry.Part and entry.Part.Parent and shouldLootObject(entry.Item, entry.Part, useFallbackAll) then
-                            targetPart = entry.Part
-                            break
-                        end
-                    end
-
-                    if targetPart and hrp and hrp.Parent then
-                        local pinPos = targetPart.Position + Vector3.new(0, 2.5, 0)
-                        activeBringPinPos = pinPos
-
-                        local startWait = os.clock()
-                        while (os.clock() - startWait) < dwellDelay do
-                            if not Running or not cfg.BringAllItems then break end
-                            if not hrp or not hrp.Parent then break end
-
-                            -- Cập nhật vị trí ghim liên tục theo item nếu item chưa biến mất
-                            if targetPart and targetPart.Parent then
-                                pinPos = targetPart.Position + Vector3.new(0, 2.5, 0)
-                                activeBringPinPos = pinPos
-                            end
-
-                            pcall(function()
-                                hrp.AssemblyLinearVelocity = Vector3.zero
-                                hrp.CFrame = CFrame.new(pinPos)
-                            end)
-
-                            -- Bắn nhặt ngay khi đang ghim tại cụm item
-                            local anyLeft = false
-                            for _, item in ipairs(collectDroppedItems()) do
-                                local p = getTargetPart(item)
-                                if p and p.Parent and (pinPos - p.Position).Magnitude <= scanRadius then
-                                    if shouldLootObject(item, p, useFallbackAll) then
-                                        anyLeft = true
-                                        executePickup(item, p, hrp, true)
-                                    end
-                                end
-                            end
-
-                            -- Nếu tất cả item trong cụm đã biến mất khỏi DroppedItems thì sang cụm tiếp theo sớm
-                            if not anyLeft and not hasRemainingLootableInRadius(pinPos, scanRadius, useFallbackAll) then
-                                break
-                            end
-
-                            RunService.Heartbeat:Wait()
-                        end
-
-                        activeBringPinPos = nil
-                        task.wait(stepDelay)
-                    end
-                end
-
-                activeBringPinPos = nil
-                if cfg.BringStopAfterPass and cfg.BringAllItems then
-                    cfg.BringAllItems = false
-                    refreshAllUI()
-                end
-            end
-        else
-            activeBringPinPos = nil
-        end
-        task.wait(0.15)
     end
 end)
 
@@ -2334,23 +2226,51 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
         pcall(updateZoneVisuals)
     end
 
-    if char and myHRP and activeBringPinPos and cfg.BringAllItems then
-        pcall(function()
-            myHRP.AssemblyLinearVelocity = Vector3.zero
-            myHRP.CFrame = CFrame.new(activeBringPinPos)
-        end)
-    end
-
     if char and hum and hum.Health > 0 then
+        -- 1. Speed Hack cố định
         if cfg.SpeedHack then
-            speedWasActive = true
+            if not speedWasApplied then
+                local cur = hum.WalkSpeed
+                capturedBaseWalkSpeed = (cur > 0 and cur <= 24) and cur or DEFAULT_GAME_WALKSPEED
+                speedWasApplied = true
+            end
             hum.WalkSpeed = cfg.WalkSpeed
-        elseif speedWasActive then
-            releaseSpeedOverride()
+
+        -- 2. Pulse Speed: Tăng tốc trong PulseActiveTime (mặc định 2s) rồi nghỉ PulseRestTime (mặc định 2.5s) trả về gốc
+        elseif cfg.PulseSpeed then
+            local activeDur = math.max(0.2, tonumber(cfg.PulseActiveTime) or 2.0)
+            local restDur = math.max(0.5, tonumber(cfg.PulseRestTime) or 2.5)
+            local totalCycle = activeDur + restDur
+            if pulseCycleStart <= 0 then
+                pulseCycleStart = os.clock()
+            end
+            local elapsed = (os.clock() - pulseCycleStart) % totalCycle
+
+            if elapsed < activeDur then
+                -- Pha tăng tốc
+                if not pulseIsBoosting then
+                    local cur = hum.WalkSpeed
+                    if not speedWasApplied then
+                        capturedBaseWalkSpeed = (cur > 0 and cur <= 24) and cur or DEFAULT_GAME_WALKSPEED
+                    end
+                    pulseIsBoosting = true
+                end
+                speedWasApplied = true
+                hum.WalkSpeed = cfg.PulseWalkSpeed
+            else
+                -- Pha nghỉ: trả WalkSpeed về giá trị gốc ngay khi chuyển pha
+                if pulseIsBoosting or speedWasApplied then
+                    restoreWalkSpeedToOriginal()
+                end
+            end
+
+        -- 3. Cả 2 đều tắt -> đảm bảo trả WalkSpeed về gốc ngay lập tức
+        elseif speedWasApplied then
+            restoreWalkSpeedToOriginal()
         end
 
         if cfg.AutoSprint and hum.MoveDirection.Magnitude > 0.05 then
-            if not cfg.SpeedHack then
+            if not cfg.SpeedHack and not (cfg.PulseSpeed and pulseIsBoosting) then
                 hum.WalkSpeed = math.max(hum.WalkSpeed, 24)
             end
         end
@@ -2417,8 +2337,6 @@ end))
 -- // DỌN DẸP //
 local function cleanup()
     Running = false
-    cfg.BringAllItems = false
-    activeBringPinPos = nil
     if cfg.AutoSave then
         pcall(saveConfigNow)
     end
@@ -2449,4 +2367,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v24] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v26] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
