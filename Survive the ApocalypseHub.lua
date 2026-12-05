@@ -1,7 +1,7 @@
 -- ============================================================================
--- SAR_Hub_v20.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel enabled in LootAll)
---                     + Instant Full-Map ESP (Labels + Distance + Chams + Structures + Player/Mob)
---                     + Clean Kill Aura + Fixed Speed/BunnyHop + Zone & AutoSave
+-- SAR_Hub_v22.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+--                     + Tear Gas, Gas Mask & All Wiki Items in Both LootAll & Category Loot
+--                     + Instant Full-Map ESP + Clean Kill Aura + Fixed Speed/BunnyHop + Zone
 -- Game: Survive the Apocalypse (PlaceId: 80541014082159)
 -- ============================================================================
 
@@ -32,13 +32,13 @@ local canSaveFiles = (typeof(writefile) == "function" and typeof(readfile) == "f
 local DEFAULT_CONFIG = {
     AutoSave = true,
 
-    -- Mục 1: Auto Loot
+    -- Mục 1: Auto Loot (Đã xóa Fuel; cập nhật đầy đủ từ khóa Wiki cho cả LootAll & LootByCategory)
     LootEnabled = false,
     LootAll = false,
     LootByCategory = false,
     NoBackpackMode = false,
     PickupRadius = 28,
-    PickupDelay = 0.18,
+    PickupDelay = 0.08,
     UsePickUpRemote = true,
     UseBackpackRemote = true,
     UseTouch = true,
@@ -47,7 +47,6 @@ local DEFAULT_CONFIG = {
         Food = false,
         Weapons = false,
         Medical = false,
-        Fuels = false,
         Scraps = false,
         Batteries = false,
         Blueprints = false,
@@ -251,78 +250,97 @@ end
 
 -- // BẢNG MÀU ĐẬM NỔI BẬT CHO AUTO LOOT & ESP //
 local ESP_COLORS = {
-    Zombie     = Color3.fromRGB(255, 65, 75),    -- Đỏ đậm
-    Player     = Color3.fromRGB(56, 189, 248),   -- Xanh nước biển sáng đậm
-    Gun        = Color3.fromRGB(255, 95, 95),    -- Đỏ san hô đậm
-    Melee      = Color3.fromRGB(255, 145, 60),   -- Cam đậm
-    Medical    = Color3.fromRGB(50, 235, 130),   -- Xanh ngọc đậm
-    Armor      = Color3.fromRGB(95, 165, 255),   -- Xanh dương thép
-    Food       = Color3.fromRGB(145, 240, 75),   -- Xanh cốm đậm
-    Fuel       = Color3.fromRGB(255, 210, 45),   -- Vàng rực
-    Scrap      = Color3.fromRGB(75, 210, 255),   -- Xanh lam sáng
-    Batteries  = Color3.fromRGB(85, 250, 195),   -- Mint sáng
-    Ammo       = Color3.fromRGB(255, 175, 75),   -- Vàng cam
-    Blueprints = Color3.fromRGB(195, 110, 255),  -- Tím sáng
-    Utilities  = Color3.fromRGB(220, 230, 255),  -- Trắng xanh sáng
-    Structures = Color3.fromRGB(255, 115, 215),  -- Hồng tím nổi bật
+    Zombie     = Color3.fromRGB(255, 65, 75),
+    Player     = Color3.fromRGB(56, 189, 248),
+    Gun        = Color3.fromRGB(255, 95, 95),
+    Melee      = Color3.fromRGB(255, 145, 60),
+    Medical    = Color3.fromRGB(50, 235, 130),
+    Armor      = Color3.fromRGB(95, 165, 255),
+    Food       = Color3.fromRGB(145, 240, 75),
+    Fuel       = Color3.fromRGB(255, 210, 45),
+    Scrap      = Color3.fromRGB(75, 210, 255),
+    Batteries  = Color3.fromRGB(85, 250, 195),
+    Ammo       = Color3.fromRGB(255, 175, 75),
+    Blueprints = Color3.fromRGB(195, 110, 255),
+    Utilities  = Color3.fromRGB(220, 230, 255),
+    Structures = Color3.fromRGB(255, 115, 215),
 }
 
 local LOOT_COLORS = {
     Food       = ESP_COLORS.Food,
     Weapons    = ESP_COLORS.Gun,
     Medical    = ESP_COLORS.Medical,
-    Fuels      = ESP_COLORS.Fuel,
     Scraps     = ESP_COLORS.Scrap,
     Batteries  = ESP_COLORS.Batteries,
     Blueprints = ESP_COLORS.Blueprints,
     Other      = ESP_COLORS.Utilities,
 }
 
+-- Danh sách từ khóa chuẩn Wiki & Log Data (dùng chung cho cả LootAll, LootByCategory và ESP)
 local KEYWORDS = {
     Fuel = {
         "fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
         "jerrycan", "kerosene", "propane", "butane", "ethanol", "biofuel", "jet fuel"
     },
     Blueprints = {
-        "blueprint", "landmine", "barbed wire", "bear trap"
+        "blueprint", "landmine", "barbed wire", "bear trap", "spike trap",
+        "turret blueprint", "generator blueprint", "workbench blueprint", "wall blueprint",
+        "tesla coil blueprint", "bản vẽ"
     },
     Batteries = {
-        "battery", "battery pack", "gói pin", "pin", "cell"
+        "battery", "battery pack", "car battery", "large battery", "super battery",
+        "alien battery", "power cell", "energy cell", "gói pin", "pin", "cell"
     },
     Scrap = {
-        "scrap", "scraps", "screws", "screw", "metal", "refined metal", "wood",
-        "plank", "log", "stone", "rock", "iron", "steel", "copper", "cloth",
-        "fabric", "wire", "tape", "gear", "bolt", "nail", "dumbell", "dumbbell",
-        "bucket", "tray", "spatula", "exhaust pipe", "satellite dish", "watch",
-        "ac", "reactor component", "tv", "alien material"
+        "scrap", "scraps", "screws", "screw", "metal", "refined metal", "metal sheet",
+        "wood", "plank", "log", "stone", "rock", "iron", "steel", "copper",
+        "copper wire", "cloth", "fabric", "wire", "tape", "gear", "spring", "pipe",
+        "bolt", "nail", "dumbell", "dumbbell", "bucket", "tray", "spatula",
+        "exhaust pipe", "satellite dish", "watch", "ac", "reactor component",
+        "tv", "circuit board", "motherboard", "microchip", "engine part",
+        "alien material", "alien scrap", "alien core", "alien crystal", "dark matter", "uranium"
     },
     Medical = {
-        "medkit", "bandage", "compound r", "compound s", "compound i",
-        "recovery compound", "compound", "first aid", "syringe", "painkiller",
-        "pill", "antidote", "vaccine", "adrenaline", "blood", "heal", "medical"
+        "medkit", "advanced medkit", "first aid", "bandage", "compound r",
+        "compound s", "compound i", "recovery compound", "compound", "stimpack",
+        "adrenaline", "radiation pill", "syringe", "painkiller", "pill",
+        "antidote", "vaccine", "blood", "heal", "medical"
     },
     Food = {
-        "bloxiade", "bloxy cola", "cola", "soda", "water", "juice", "drink",
-        "food", "bread", "apple", "meat", "steak", "burger", "pizza", "soup",
-        "beans", "snack", "ration", "berry", "carrot", "mre", "chips"
+        "bloxiade", "bloxy cola", "cola", "soda", "water", "water bottle", "juice",
+        "drink", "food", "bread", "apple", "meat", "cooked meat", "raw meat",
+        "steak", "burger", "pizza", "soup", "beans", "can of beans", "snack",
+        "energy bar", "ration", "ration pack", "berry", "carrot", "mre", "chips"
     },
     Armor = {
-        "armor", "light armor", "medium armor", "heavy armor", "helmet", "vest", "kevlar", "riot shield"
+        "armor", "light armor", "medium armor", "heavy armor", "riot armor",
+        "military armor", "hazmat suit", "helmet", "vest", "kevlar", "riot shield"
     },
     Ammo = {
-        "ammo", "pistol ammo", "medium ammo", "long ammo", "shells", "ammo box", "bullet", "arrow"
+        "ammo", "pistol ammo", "medium ammo", "long ammo", "heavy ammo",
+        "sniper ammo", "explosive ammo", "shells", "ammo box", "bullet", "arrow"
     },
     Gun = {
         "ak", "ak-47", "ar", "m4", "scar", "mp5", "uzi", "mac", "p90", "combat smg",
-        "aa-12", "shotgun", "sniper", "awp", "barrett", "hunting rifle", "rifle",
-        "pistol", "deagle", "glock", "revolver", "smg", "lmg", "gun", "crossbow",
-        "explosive crossbow", "rpg", "launcher"
+        "submachine gun", "assault rifle", "aa-12", "shotgun", "auto shotgun",
+        "double barrel", "sniper", "awp", "barrett", "hunting rifle", "rifle",
+        "pistol", "deagle", "glock", "revolver", "smg", "lmg", "machine gun",
+        "minigun", "gun", "crossbow", "explosive crossbow", "rpg", "launcher",
+        "rocket launcher", "flamethrower", "plasma rifle", "railgun", "laser rifle"
     },
     Melee = {
-        "grenade", "flashbang", "molotov", "tear gas", "scythe", "bat", "spiked bat",
-        "crowbar", "knife", "machete", "katana", "sword", "axe", "hatchet", "fire axe",
-        "hammer", "sledgehammer", "pipe", "shovel", "dagger", "spear", "melee", "pan",
-        "club", "wrench", "scorchlade", "scorchblade", "stalk", "bloodthirster"
+        "tear gas", "grenade", "smoke grenade", "flashbang", "molotov",
+        "pipe bomb", "dynamite", "c4", "scythe", "bat", "spiked bat", "crowbar",
+        "knife", "machete", "cleaver", "chainsaw", "katana", "sword", "axe",
+        "hatchet", "fire axe", "hammer", "sledgehammer", "pickaxe", "shovel",
+        "lead pipe", "pipe", "dagger", "spear", "melee", "pan", "club", "wrench",
+        "scorchlade", "scorchblade", "stalk", "bloodthirster"
+    },
+    Utilities = {
+        "gas mask", "backpack", "good backpack", "great backpack", "small backpack",
+        "military backpack", "bag", "basic turret", "heavy turret", "vehicle storage",
+        "self-repair device", "plow", "upgrade hammer", "night vision", "flashlight",
+        "binoculars", "radar", "repair kit", "car engine", "car wheel"
     }
 }
 
@@ -337,12 +355,20 @@ local function matchKeywordList(lowerName, listKey)
     return false
 end
 
--- Phân loại chi tiết cho ESP (tách Gun, Melee, Armor, Ammo, Utilities)
+local function isFuelObject(itemObj)
+    if not itemObj then return false end
+    local lowerName = string.lower(tostring(itemObj.Name or ""))
+    local itemTypeAttr = string.lower(tostring(itemObj:GetAttribute("ItemType") or ""))
+    return itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel")
+end
+
+-- Phân loại chi tiết theo Wiki & Attributes thực tế
 local function classifyDetailedItem(itemObj)
     if not itemObj then return "Utilities", ESP_COLORS.Utilities end
     local lowerName = string.lower(tostring(itemObj.Name or ""))
     local itemTypeAttr = string.lower(tostring(itemObj:GetAttribute("ItemType") or ""))
     local toolTypeAttr = string.lower(tostring(itemObj:GetAttribute("ToolType") or ""))
+    local attachTypeAttr = string.lower(tostring(itemObj:GetAttribute("AttachmentType") or ""))
 
     if itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel") then
         return "Fuel", ESP_COLORS.Fuel
@@ -374,22 +400,26 @@ local function classifyDetailedItem(itemObj)
     if toolTypeAttr == "melee" or toolTypeAttr == "throwable" or matchKeywordList(lowerName, "Melee") then
         return "Melee", ESP_COLORS.Melee
     end
+    if itemTypeAttr == "gasmask" or toolTypeAttr == "backpack" or toolTypeAttr == "carattachment" or toolTypeAttr == "upgradehammer" or attachTypeAttr ~= "" or matchKeywordList(lowerName, "Utilities") then
+        return "Utilities", ESP_COLORS.Utilities
+    end
 
-    -- Good/Great Backpack, Gas Mask, CarAttachment, Upgrade Hammer...
     return "Utilities", ESP_COLORS.Utilities
 end
 
--- Ánh xạ sang nhóm Auto Loot
+-- Ánh xạ chuẩn sang 7 mục của Auto Loot (Food, Weapons, Medical, Scraps, Batteries, Blueprints, Other)
 local function classifyLootCategory(itemObj)
+    if isFuelObject(itemObj) then
+        return "Fuels", ESP_COLORS.Fuel
+    end
     local espCat, col = classifyDetailedItem(itemObj)
-    if espCat == "Fuel" then return "Fuels", col end
     if espCat == "Scrap" then return "Scraps", col end
     if espCat == "Batteries" then return "Batteries", col end
     if espCat == "Food" then return "Food", col end
     if espCat == "Medical" then return "Medical", col end
     if espCat == "Blueprints" then return "Blueprints", col end
-    if espCat == "Gun" or espCat == "Melee" then return "Weapons", col end
-    return "Other", col
+    if espCat == "Gun" or espCat == "Melee" then return "Weapons", col end -- Gồm cả Tear Gas, Grenade, Molotov, Flashbang, Gun, Melee
+    return "Other", col -- Gồm cả Gas Mask, Ammo, Armor, Good/Great Backpack, Turrets, Tools
 end
 
 -- // NHÂN VẬT & BALO //
@@ -690,13 +720,12 @@ local function isZombieModel(obj)
 end
 
 -- ============================================================================
--- HỆ THỐNG ESP TOÀN BẢN ĐỒ (INSTANT BILLBOARD + HIGHLIGHT + STRUCTURES + PLAYER)
+-- HỆ THỐNG ESP TOÀN BẢN ĐỒ
 -- ============================================================================
 local ESPHolderFolder = Instance.new("Folder")
 ESPHolderFolder.Name = "SAR_ESP_System"
 ESPHolderFolder.Parent = workspace
 
--- Bảng lưu trữ bản ghi ESP: [Instance] = { Target = obj, Adornee = part, Category = string, Color = Color3, Billboard = bb, TitleLbl = lbl, Highlight = hl, Kind = "Item"|"Mob"|"Structure" }
 local ESPRegistry = {}
 
 local function destroyESPEntry(obj)
@@ -803,7 +832,6 @@ local function registerAllExistingWorldEntities()
     DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
     CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
 
-    -- 1. Toàn bộ vật phẩm trong DroppedItems
     if DroppedItemsFolder then
         for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
             local cat, col = classifyDetailedItem(item)
@@ -811,7 +839,6 @@ local function registerAllExistingWorldEntities()
         end
     end
 
-    -- 2. Toàn bộ Zombie & Player / Survivors
     local charContainer = CharactersFolder or workspace
     for _, model in ipairs(charContainer:GetChildren()) do
         if model:IsA("Model") and model ~= LocalPlayer.Character then
@@ -826,7 +853,6 @@ local function registerAllExistingWorldEntities()
         end
     end
 
-    -- 3. Rương (Crates), Thính, Dropped Bag & Structures trên Map
     local mapFolder = workspace:FindFirstChild("Map")
     if mapFolder then
         local crates = mapFolder:FindFirstChild("Crates")
@@ -872,7 +898,6 @@ local function updateESPVisuals()
                 if rec.Billboard then rec.Billboard.Enabled = false end
                 if rec.Highlight then rec.Highlight.Enabled = false end
             else
-                -- Kiểm tra máu nếu là Mob/Player
                 local hum = nil
                 if rec.Kind == "Mob" then
                     hum = obj:FindFirstChildOfClass("Humanoid")
@@ -887,7 +912,6 @@ local function updateESPVisuals()
                     if rec.Billboard then rec.Billboard.Enabled = false end
                     if rec.Highlight then rec.Highlight.Enabled = false end
                 else
-                    -- Cập nhật BillboardGui (Tên + Khoảng cách + Máu)
                     if rec.Billboard then
                         rec.Billboard.MaxDistance = maxDist
                         local showAnyText = cfg.ESPShowLabels or cfg.ESPShowDistance or (rec.Kind == "Mob" and cfg.ESPShowHealth)
@@ -922,7 +946,6 @@ local function updateESPVisuals()
         end
     end
 
-    -- Gắn Highlight (Charm đậm xuyên tường) cho tối đa 30 mục gần nhất trong các danh mục đang bật
     if cfg.ESPShowChams then
         table.sort(highlightList, function(a, b) return a.Dist < b.Dist end)
         for idx, item in ipairs(highlightList) do
@@ -948,7 +971,6 @@ local function updateESPVisuals()
     end
 end
 
--- Lắng nghe tức thì các thực thể mới spawn trên toàn Workspace
 local function hookInstantESPListeners()
     DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
     CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
@@ -1007,7 +1029,7 @@ end
 registerAllExistingWorldEntities()
 hookInstantESPListeners()
 
--- // MOVEMENT (FIX SPEED HACK KHÔNG KHÓA SPRINT/BUFF + AUTO BUNNY NHẢY ĐỀU NHƯ GIỮ SPACE) //
+-- // MOVEMENT //
 local savedCanCollide = {}
 local flyBodyVel, flyBodyGyro
 local speedWasActive = false
@@ -1103,7 +1125,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v20  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v22  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1436,24 +1458,23 @@ end
 -- NỘI DUNG TỪNG TAB
 -- ============================================================================
 
--- // TAB 1: AUTO LOOT //
-addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI & LOG DATA)")
+-- // TAB 1: AUTO LOOT (ĐÃ LOẠI BỎ FUEL KHỎI DANH SÁCH LOOT) //
+addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI & LOG DATA - ĐÃ BỎ FUEL)")
 bindConfigToggle(LootPage, "Loot Item (On/Off)", "LootEnabled")
-bindConfigToggle(LootPage, "Loot tất cả item (Bao gồm cả Fuel)", "LootAll")
+bindConfigToggle(LootPage, "Loot tất cả item (All Items - Trừ Fuel)", "LootAll")
 bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", "LootByCategory")
-addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 120, 4, " st")
-addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.05, 1.0, 0.05, "s")
+addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 150, 4, " st")
+addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.02, 1.0, 0.02, "s")
 
-addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (FUELS / SCRAPS / PIN CẦN BALO)")
+addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS & PIN CẦN BALO | KHÔNG GỒM FUEL)")
 local lootCatDefs = {
-    { key = "Food",       label = "Đồ ăn (Food)" },
-    { key = "Weapons",    label = "Vũ khí (Gun + Melee + Throwable)" },
-    { key = "Medical",    label = "Máu (Medkit + Compounds)" },
-    { key = "Fuels",      label = "Xăng (Fuels - Cần cầm Backpack trừ Mode Loot All)" },
-    { key = "Scraps",     label = "Phế liệu (Scraps - Cần cầm Backpack)" },
-    { key = "Batteries",  label = "Pin (Batteries / Battery Pack - Cần cầm Backpack)" },
-    { key = "Blueprints", label = "Bản vẽ (Blueprints & Structures)" },
-    { key = "Other",      label = "Khác (Ammo, Armor [10x], Good/Great Backpack [10x], Tools)" },
+    { key = "Food",       label = "Đồ ăn (Food, Water, MRE, Beans...)" },
+    { key = "Weapons",    label = "Vũ khí (Gun + Melee + Tear Gas / Grenade...)" },
+    { key = "Medical",    label = "Máu (Medkit, Bandage, Compounds...)" },
+    { key = "Scraps",     label = "Phế liệu (Scraps, Screws, Metal, Alien... - Cần Balo)" },
+    { key = "Batteries",  label = "Pin (Batteries, Battery Pack, Cells... - Cần Balo)" },
+    { key = "Blueprints", label = "Bản vẽ (Blueprints, Landmine, Barbed Wire, Bear Trap)" },
+    { key = "Other",      label = "Khác (Ammo, Gas Mask, Armor [10x], Backpacks [10x], Tools)" },
 }
 
 for _, info in ipairs(lootCatDefs) do
@@ -1489,7 +1510,7 @@ table.insert(UIRefreshers, function()
     priorityBtn.Text = "Ưu tiên: " .. cfg.TargetPriority
 end)
 
--- // TAB 3: ESP TOÀN DIỆN (NHÃN TÊN + KHOẢNG CÁCH + MÁU + CHARM ĐẬM + TỪNG MỤC) //
+-- // TAB 3: ESP TOÀN DIỆN //
 addSectionHeader(ESPPage, "1. CÀI ĐẶT CHUNG ESP (HIỂN THỊ TỨC THÌ TOÀN BẢN ĐỒ)")
 bindConfigToggle(ESPPage, "Bật ESP Master (On/Off)", "ESPEnabled", function()
     pcall(updateESPVisuals)
@@ -1546,7 +1567,7 @@ addSectionHeader(ESPPage, "3. VẬT PHẨM & CÔNG TRÌNH (ITEM & STRUCTURES ESP
 local espItemDefs = {
     { key = "Fuel",       label = "Fuel ESP (Xăng / Refined Fuel)" },
     { key = "Gun",        label = "Gun ESP (Súng)" },
-    { key = "Melee",      label = "Melee & Throwable ESP (Cận chiến & Lựu đạn)" },
+    { key = "Melee",      label = "Melee & Throwable ESP (Cận chiến & Tear Gas/Grenade)" },
     { key = "Medical",    label = "Medical ESP (Medkit, Bandage, Compounds)" },
     { key = "Armor",      label = "Armor ESP (Giáp Light / Medium / Heavy)" },
     { key = "Food",       label = "Food ESP (Đồ ăn & Nước uống)" },
@@ -1554,7 +1575,7 @@ local espItemDefs = {
     { key = "Batteries",  label = "Batteries ESP (Pin & Battery Pack)" },
     { key = "Ammo",       label = "Ammo ESP (Đạn các loại & Ammo Box)" },
     { key = "Blueprints", label = "Blueprints ESP (Bản vẽ & Bẫy/Công trình)" },
-    { key = "Utilities",  label = "Utilities ESP (Backpack, Gas Mask, Phụ kiện xe)" },
+    { key = "Utilities",  label = "Utilities ESP (Gas Mask, Backpack, Phụ kiện xe)" },
     { key = "Structures", label = "Structures ESP (Rương Crates, Thính, Túi đồ chết)" },
 }
 
@@ -1784,7 +1805,7 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
 end))
 
 -- ============================================================================
--- LOGIC 1: AUTO LOOT (MỞ LẠI FUEL Ở LOOT ALL + GIỚI HẠN 10X + BALO + ZONE)
+-- LOGIC 1: AUTO LOOT (HỖ TRỢ ĐẦY ĐỦ TEAR GAS, GAS MASK, DRAGDETECTOR & ALL ITEMS)
 -- ============================================================================
 local function getCandidateNames(obj)
     local names = { tostring(obj.Name or "") }
@@ -1805,6 +1826,11 @@ local function shouldLootObject(obj, part)
         return false
     end
 
+    -- Tuyệt đối không động vào Fuel để tránh bốc hơi khi lại gần
+    if isFuelObject(obj) then
+        return false
+    end
+
     if isPositionInAnyZone(part.Position) then
         return false
     end
@@ -1819,9 +1845,8 @@ local function shouldLootObject(obj, part)
     local cat = classifyLootCategory(obj)
     local holdingBackpack = isHoldingBackpack()
     local bypassBackpackForAll = (cfg.LootAll and cfg.NoBackpackMode)
+    local needsBackpack = (cat == "Scraps" or cat == "Batteries")
 
-    -- Yêu cầu cầm Backpack cho Scraps / Batteries / Fuels (trừ khi bật NoBackpackMode khi LootAll)
-    local needsBackpack = (cat == "Scraps" or cat == "Batteries" or cat == "Fuels")
     if needsBackpack and not holdingBackpack and not bypassBackpackForAll then
         return false
     end
@@ -1839,9 +1864,22 @@ end
 
 local recentItemAttempt = setmetatable({}, { __mode = "k" })
 
+local function triggerDragDetectorIfPresent(rootObj)
+    if not rootObj then return end
+    local drag = rootObj:FindFirstChildWhichIsA("DragDetector", true)
+    if drag then
+        pcall(function()
+            if typeof(firesignal) == "function" then
+                if drag.DragStart then firesignal(drag.DragStart) end
+                if drag.DragEnd then firesignal(drag.DragEnd) end
+            end
+        end)
+    end
+end
+
 local function executePickup(item, part, hrp)
     local now = os.clock()
-    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.45 then
+    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.16 then
         return
     end
     recentItemAttempt[item] = now
@@ -1852,31 +1890,25 @@ local function executePickup(item, part, hrp)
     end
 
     for _, targetObj in ipairs(targets) do
-        if cfg.UsePickUpRemote and PickUpItemRemote then
-            task.spawn(function()
-                pcall(function() PickUpItemRemote:FireServer(targetObj) end)
-            end)
-        end
-        if cfg.UseBackpackRemote and AdjustBackpackRemote then
-            task.spawn(function()
-                pcall(function() AdjustBackpackRemote:FireServer(targetObj) end)
-            end)
-        end
         local netRemote = targetObj:FindFirstChild("RequestNetworkOwnership", true)
         if netRemote and netRemote:IsA("RemoteEvent") then
-            task.spawn(function()
-                pcall(function() netRemote:FireServer() end)
-            end)
+            pcall(function() netRemote:FireServer() end)
         end
+
+        if cfg.UsePickUpRemote and PickUpItemRemote then
+            pcall(function() PickUpItemRemote:FireServer(targetObj) end)
+        end
+        if cfg.UseBackpackRemote and AdjustBackpackRemote then
+            pcall(function() AdjustBackpackRemote:FireServer(targetObj) end)
+        end
+
+        triggerDragDetectorIfPresent(targetObj)
     end
 
     if cfg.UseTouch and firetouchinterest and part then
-        task.spawn(function()
-            pcall(function()
-                firetouchinterest(hrp, part, 0)
-                task.wait()
-                firetouchinterest(hrp, part, 1)
-            end)
+        pcall(function()
+            firetouchinterest(hrp, part, 0)
+            firetouchinterest(hrp, part, 1)
         end)
     end
 
@@ -1884,15 +1916,24 @@ local function executePickup(item, part, hrp)
         local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
             or (item.Parent and item.Parent ~= DroppedItemsFolder and item.Parent:FindFirstChildWhichIsA("ProximityPrompt", true))
         if prompt then
-            task.spawn(function()
-                pcall(function() fireproximityprompt(prompt) end)
-            end)
+            pcall(function() fireproximityprompt(prompt) end)
         end
     end
 
     for _, n in ipairs(getCandidateNames(item)) do
         recordLimitedItemPickup(string.lower(n))
     end
+end
+
+local function collectDroppedItems()
+    local results = {}
+    if not DroppedItemsFolder then return results end
+    for _, child in ipairs(DroppedItemsFolder:GetChildren()) do
+        if child:IsA("Model") or child:IsA("Tool") or child:IsA("BasePart") then
+            table.insert(results, child)
+        end
+    end
+    return results
 end
 
 task.spawn(function()
@@ -1902,17 +1943,24 @@ task.spawn(function()
             DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
 
             if hrp and DroppedItemsFolder then
-                for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
+                local items = collectDroppedItems()
+                local batchCount = 0
+                for _, item in ipairs(items) do
                     local part = getTargetPart(item)
                     if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
                         if shouldLootObject(item, part) then
                             executePickup(item, part, hrp)
+                            batchCount = batchCount + 1
+                            if batchCount >= 12 then
+                                batchCount = 0
+                                task.wait(0.02)
+                            end
                         end
                     end
                 end
             end
         end
-        task.wait(cfg.PickupDelay)
+        task.wait(math.max(0.02, tonumber(cfg.PickupDelay) or 0.08))
     end
 end)
 
@@ -2184,4 +2232,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v20] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v22] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
