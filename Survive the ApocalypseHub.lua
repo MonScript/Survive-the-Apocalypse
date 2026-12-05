@@ -1,7 +1,7 @@
 -- ============================================================================
--- SAR_Hub_v18.lua - Galaxy Dark UI + Auto Loot (Wiki Categories + Backpack Lock + 10x Cap + Zone)
---                     + Kill Aura + Auto Click + Continuous Light Chams ESP + Fixed Speed + Misc
--- Game: Survive the Apocalypse
+-- SAR_Hub_v19.lua - Galaxy Dark UI + Wiki Auto Loot + Dynamic ESP
+--                     + Clean Kill Aura + Fixed Speed/BunnyHop + Zone & AutoSave
+-- Game: Survive the Apocalypse (PlaceId: 80541014082159)
 -- ============================================================================
 
 if typeof(getgenv().SAR_Hub_Cleanup) == "function" then
@@ -17,7 +17,6 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local VirtualUser = game:GetService("VirtualUser")
-local VirtualInputManager = game:GetService("VirtualInputManager")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
 local CoreGui = game:GetService("CoreGui")
@@ -28,15 +27,15 @@ local LocalPlayer = Players.LocalPlayer
 local CONFIG_FILE = "SAR_Hub_User_" .. tostring(LocalPlayer.UserId) .. ".json"
 local canSaveFiles = (typeof(writefile) == "function" and typeof(readfile) == "function" and typeof(isfile) == "function")
 
--- // MẶC ĐỊNH CHO NGƯỜI MỚI CHẠY: TẤT CẢ CHỨC NĂNG ĐỀU TẮT (OFF) //
+-- // MẶC ĐỊNH: TẤT CẢ CHỨC NĂNG TẮT (OFF) CHO NGƯỜI MỚI CHẠY //
 local DEFAULT_CONFIG = {
     AutoSave = true,
 
     -- Mục 1: Auto Loot
-    LootEnabled = false,        -- Công tắc chính: Loot Item (On/Off)
-    LootAll = false,            -- Nhặt tất cả item (bổ sung đầy đủ theo Wiki + AC/Battery Pack/Good&Great Backpack/Blueprint)
-    LootByCategory = false,     -- Chỉ nhặt item trong mục đã bật
-    NoBackpackMode = false,     -- Mode ở dưới cùng Auto Loot: nhặt không cần Backpack (chỉ áp dụng khi bật LootAll)
+    LootEnabled = false,
+    LootAll = false,
+    LootByCategory = false,
+    NoBackpackMode = false,
     PickupRadius = 28,
     PickupDelay = 0.18,
     UsePickUpRemote = true,
@@ -44,19 +43,20 @@ local DEFAULT_CONFIG = {
     UseTouch = true,
     UsePrompt = true,
     LootCategories = {
-        Food = false,           -- Đồ ăn (toàn bộ mục Food)
-        Weapons = false,        -- Vũ khí (toàn bộ mục Gun tính chung cả Melee)
-        Medical = false,        -- Máu (toàn bộ mục Medkit tính luôn cả Compounds)
-        Scraps = false,         -- Phế liệu (toàn bộ mục Scraps - yêu cầu cầm Backpack trừ khi NoBackpackMode + LootAll)
-        Batteries = false,      -- Pin (toàn bộ mục Batteries - yêu cầu cầm Backpack trừ khi NoBackpackMode + LootAll)
-        Blueprints = false,     -- Bản vẽ (toàn bộ * Blueprint)
-        Other = false,          -- Khác (Ammo, Armor, Backpack, Tools, v.v.)
+        Food = false,
+        Weapons = false,
+        Medical = false,
+        Fuels = false,      -- Giữ mặc định không auto-loot Fuel để tránh bốc hơi khi lại gần
+        Scraps = false,
+        Batteries = false,
+        Blueprints = false,
+        Other = false,
     },
-    Zones = {},                 -- Danh sách Zone: { { id = 1, name = "Zone 1", minX = ..., maxX = ..., minZ = ..., maxZ = ... } }
+    Zones = {},
 
-    -- Mục 2: Kill Aura + Auto Click
+    -- Mục 2: Kill Aura
     KillAura = false,
-    AutoClick = false,          -- Auto click không chiếm chuột khi Kill Aura đang gây sát thương & cầm vũ khí
+    AutoClick = false,          -- Giữ toggle mô phỏng vung vũ khí an toàn, không click chuột thật
     TargetPriority = "Nearest", -- "Nearest" | "LowestHP"
     AutoEquip = false,
     WeaponName = "",
@@ -67,7 +67,7 @@ local DEFAULT_CONFIG = {
     BatchSize = 12,
     BatchInterval = 0.04,
 
-    -- Mục 3: ESP (Chỉ 2 loại cấu hình: Charm màu nhạt xuyên tường + Phạm vi quét ESP)
+    -- Mục 3: ESP (Chỉ 2 cấu hình: Charm màu nhạt xuyên tường + Phạm vi quét ESP)
     ESPEnabled = false,
     ESPMaxDistance = 450,
 
@@ -81,7 +81,7 @@ local DEFAULT_CONFIG = {
     AutoSprint = false,
     BunnyHop = false,
 
-    -- Mục 5: Misc
+    -- Mục 5: Misc + Zone
     AntiAFK = false,
     Fullbright = false,
     RemoveFog = false,
@@ -100,7 +100,7 @@ end
 getgenv().SARConfig = deepCopy(DEFAULT_CONFIG)
 local cfg = getgenv().SARConfig
 
--- // BỘ ĐẾM GIỚI HẠN 10 LẦN/VẬT PHẨM CHO ARMOR & GOOD/GREAT BACKPACK //
+-- // GIỚI HẠN 10 LẦN/MÓN CHO ARMOR & GOOD/GREAT BACKPACK //
 local LimitedPickupCount = {}
 local MAX_LIMITED_PICKUPS = 10
 
@@ -127,7 +127,7 @@ local function recordLimitedItemPickup(nameLower)
     end
 end
 
--- // HỆ THỐNG LƯU / TẢI SETTINGS THEO USERPLAYER //
+-- // LƯU / TẢI SETTINGS THEO USERPLAYER //
 local savePending = false
 
 local function serializeConfig()
@@ -149,13 +149,9 @@ local function saveConfigNow()
     local ok, encoded = pcall(function()
         return HttpService:JSONEncode(serializeConfig())
     end)
-    if not ok or not encoded then
-        return false, "Lỗi mã hóa JSON"
-    end
+    if not ok or not encoded then return false, "Lỗi mã hóa JSON" end
     local okWrite, err = pcall(writefile, CONFIG_FILE, encoded)
-    if not okWrite then
-        return false, tostring(err)
-    end
+    if not okWrite then return false, tostring(err) end
     return true, "Đã lưu " .. CONFIG_FILE
 end
 
@@ -174,7 +170,6 @@ local function loadConfigFromFile()
     if not canSaveFiles or not isfile(CONFIG_FILE) then return false end
     local okRead, raw = pcall(readfile, CONFIG_FILE)
     if not okRead or type(raw) ~= "string" or raw == "" then return false end
-
     local okDec, decoded = pcall(function()
         return HttpService:JSONDecode(raw)
     end)
@@ -190,7 +185,9 @@ local function loadConfigFromFile()
                     cfg.Zones = deepCopy(v)
                 else
                     for subK, subV in pairs(v) do
-                        cfg[k][subK] = subV
+                        if cfg[k][subK] ~= nil then
+                            cfg[k][subK] = subV
+                        end
                     end
                 end
             elseif type(v) == type(DEFAULT_CONFIG[k]) then
@@ -203,7 +200,7 @@ end
 
 local loadedSavedConfig = loadConfigFromFile()
 
--- // DANH SÁCH PHÍM BIND MENU //
+-- // PHÍM BIND MENU //
 local BINDABLE_KEYS = {
     { key = Enum.KeyCode.RightShift, label = "RightShift" },
     { key = Enum.KeyCode.LeftShift,  label = "LeftShift" },
@@ -231,54 +228,55 @@ local function getToggleKeyLabel()
     return "RightShift"
 end
 
--- // PHÂN LOẠI ITEM DỰA THEO WIKI (survive the apocalypse) //
+-- // PHÂN LOẠI ITEM DỰA THEO WIKI & LOG DATA //
 local CATEGORY_COLORS = {
-    Food       = Color3.fromRGB(165, 245, 130), -- Xanh cốm nhạt
-    Weapons    = Color3.fromRGB(255, 135, 135), -- Đỏ/hồng nhạt (Gun + Melee)
-    Medical    = Color3.fromRGB(125, 245, 175), -- Xanh ngọc nhạt (Medkit + Compounds)
-    Fuels      = Color3.fromRGB(255, 230, 120), -- Vàng nhạt (Fuels)
-    Scraps     = Color3.fromRGB(130, 225, 255), -- Xanh lam nhạt (Scraps)
-    Batteries  = Color3.fromRGB(175, 245, 210), -- Mint nhạt (Batteries / Battery Pack)
-    Blueprints = Color3.fromRGB(215, 155, 255), -- Tím nhạt (* Blueprint)
-    Other      = Color3.fromRGB(210, 220, 245), -- Trắng xanh nhạt (Ammo, Armor, Backpack, Tools...)
+    Food       = Color3.fromRGB(165, 245, 130),
+    Weapons    = Color3.fromRGB(255, 135, 135),
+    Medical    = Color3.fromRGB(125, 245, 175),
+    Fuels      = Color3.fromRGB(255, 230, 120),
+    Scraps     = Color3.fromRGB(130, 225, 255),
+    Batteries  = Color3.fromRGB(175, 245, 210),
+    Blueprints = Color3.fromRGB(215, 155, 255),
+    Other      = Color3.fromRGB(210, 220, 245),
 }
 
 local CATEGORY_KEYWORDS = {
     Blueprints = {
-        "blueprint"
+        "blueprint", "landmine", "barbed wire", "bear trap"
     },
     Batteries = {
         "battery", "battery pack", "gói pin", "pin", "cell"
     },
     Fuels = {
-        "fuel", "refined fuel", "gasoline", "gas", "petrol", "diesel", "jerrycan",
-        "kerosene", "propane", "butane", "ethanol", "biofuel", "jetfuel", "jet fuel"
+        "fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
+        "jerrycan", "kerosene", "propane", "butane", "ethanol", "biofuel", "jet fuel"
     },
     Scraps = {
-        "scrap", "scraps", "screws", "screw", "metal", "wood", "plank", "log",
-        "stone", "rock", "iron", "steel", "copper", "cloth", "fabric", "wire",
-        "tape", "gear", "bolt", "nail", "dumbell", "dumbbell", "bucket", "tray",
-        "exhaust pipe", "satellite dish", "watch", "ac", "reactor component", "tv"
+        "scrap", "scraps", "screws", "screw", "metal", "refined metal", "wood",
+        "plank", "log", "stone", "rock", "iron", "steel", "copper", "cloth",
+        "fabric", "wire", "tape", "gear", "bolt", "nail", "dumbell", "dumbbell",
+        "bucket", "tray", "spatula", "exhaust pipe", "satellite dish", "watch",
+        "ac", "reactor component", "tv", "alien material"
     },
     Medical = {
-        "medkit", "bandage", "compound r", "compound s", "compound i", "compound",
-        "first aid", "aid", "syringe", "painkiller", "pill", "antidote", "vaccine",
-        "adrenaline", "blood", "heal", "medical"
+        "medkit", "bandage", "compound r", "compound s", "compound i",
+        "recovery compound", "compound", "first aid", "syringe", "painkiller",
+        "pill", "antidote", "vaccine", "adrenaline", "blood", "heal", "medical"
     },
     Food = {
-        "bloxiade", "bloxy cola", "cola", "soda", "water", "juice", "drink", "food",
-        "bread", "apple", "meat", "steak", "burger", "pizza", "can", "canned",
-        "soup", "beans", "snack", "ration", "berry", "carrot", "mre", "chips"
+        "bloxiade", "bloxy cola", "cola", "soda", "water", "juice", "drink",
+        "food", "bread", "apple", "meat", "steak", "burger", "pizza", "soup",
+        "beans", "snack", "ration", "berry", "carrot", "mre", "chips"
     },
     Weapons = {
-        -- Gun
-        "ak", "ar", "m4", "scar", "mp5", "uzi", "mac", "p90", "aa-12", "shotgun",
-        "sniper", "awp", "barrett", "hunting rifle", "rifle", "pistol", "deagle",
-        "glock", "revolver", "smg", "lmg", "gun", "crossbow", "rpg", "launcher",
-        -- Melee
-        "scythe", "bat", "spiked bat", "crowbar", "knife", "machete", "katana",
-        "sword", "axe", "hatchet", "fire axe", "hammer", "pipe", "shovel", "dagger",
-        "spear", "melee", "pan", "club", "wrench"
+        "ak", "ak-47", "ar", "m4", "scar", "mp5", "uzi", "mac", "p90", "combat smg",
+        "aa-12", "shotgun", "sniper", "awp", "barrett", "hunting rifle", "rifle",
+        "pistol", "deagle", "glock", "revolver", "smg", "lmg", "gun", "crossbow",
+        "explosive crossbow", "rpg", "launcher", "grenade", "flashbang", "molotov",
+        "tear gas", "scythe", "bat", "spiked bat", "crowbar", "knife", "machete",
+        "katana", "sword", "axe", "hatchet", "fire axe", "hammer", "sledgehammer",
+        "pipe", "shovel", "dagger", "spear", "melee", "pan", "club", "wrench",
+        "scorchlade", "scorchblade", "stalk", "bloodthirster"
     },
     Other = {}
 }
@@ -297,55 +295,37 @@ end
 local function classifyItemCategory(itemObj)
     if not itemObj then return "Other", CATEGORY_COLORS.Other end
     local lowerName = string.lower(tostring(itemObj.Name or ""))
+    local itemTypeAttr = string.lower(tostring(itemObj:GetAttribute("ItemType") or ""))
+    local toolTypeAttr = string.lower(tostring(itemObj:GetAttribute("ToolType") or ""))
 
-    -- Bản vẽ luôn ưu tiên xếp vào Blueprints
-    if matchCategoryName(lowerName, "Blueprints") then
+    -- Fuel kiểm tra trước để tránh nhầm lẫn
+    if itemTypeAttr == "fuel" or matchCategoryName(lowerName, "Fuels") then
+        return "Fuels", CATEGORY_COLORS.Fuels
+    end
+    if toolTypeAttr == "blueprint" or matchCategoryName(lowerName, "Blueprints") then
         return "Blueprints", CATEGORY_COLORS.Blueprints
     end
-    -- Pin / Battery Pack
     if matchCategoryName(lowerName, "Batteries") then
         return "Batteries", CATEGORY_COLORS.Batteries
     end
-    -- Xăng / Fuels
-    if matchCategoryName(lowerName, "Fuels") then
-        return "Fuels", CATEGORY_COLORS.Fuels
-    end
-    -- Phế liệu / Scraps
-    if matchCategoryName(lowerName, "Scraps") then
+    if itemTypeAttr == "resource" or matchCategoryName(lowerName, "Scraps") then
         return "Scraps", CATEGORY_COLORS.Scraps
     end
-    -- Máu / Medkit + Compounds
-    if matchCategoryName(lowerName, "Medical") then
+    if toolTypeAttr == "medical" or matchCategoryName(lowerName, "Medical") then
         return "Medical", CATEGORY_COLORS.Medical
     end
-    -- Đồ ăn / Food
-    if matchCategoryName(lowerName, "Food") then
+    if itemTypeAttr == "food" or matchCategoryName(lowerName, "Food") then
         return "Food", CATEGORY_COLORS.Food
     end
-    -- Vũ khí / Gun + Melee
-    if matchCategoryName(lowerName, "Weapons") then
+    if toolTypeAttr == "gun" or toolTypeAttr == "melee" or toolTypeAttr == "throwable" or matchCategoryName(lowerName, "Weapons") then
         return "Weapons", CATEGORY_COLORS.Weapons
     end
 
-    -- Kiểm tra Attribute nếu có
-    local attrType = string.lower(tostring(itemObj:GetAttribute("ItemType") or itemObj:GetAttribute("ToolType") or itemObj:GetAttribute("Category") or ""))
-    if attrType ~= "" then
-        if string.find(attrType, "blueprint", 1, true) then return "Blueprints", CATEGORY_COLORS.Blueprints end
-        if string.find(attrType, "battery", 1, true) then return "Batteries", CATEGORY_COLORS.Batteries end
-        if string.find(attrType, "fuel", 1, true) then return "Fuels", CATEGORY_COLORS.Fuels end
-        if string.find(attrType, "scrap", 1, true) or string.find(attrType, "resource", 1, true) then return "Scraps", CATEGORY_COLORS.Scraps end
-        if string.find(attrType, "medical", 1, true) or string.find(attrType, "compound", 1, true) then return "Medical", CATEGORY_COLORS.Medical end
-        if string.find(attrType, "food", 1, true) then return "Food", CATEGORY_COLORS.Food end
-        if string.find(attrType, "gun", 1, true) or string.find(attrType, "melee", 1, true) or string.find(attrType, "weapon", 1, true) then
-            return "Weapons", CATEGORY_COLORS.Weapons
-        end
-    end
-
-    -- Còn lại (Ammo, Armor, Good/Great Backpack, Tools, v.v.) vào mục Khác (Other)
+    -- Ammo, Armor, Good/Great Backpack, Gas Mask, CarAttachment, Tools -> Other
     return "Other", CATEGORY_COLORS.Other
 end
 
--- // HỖ TRỢ NHÂN VẬT & BALO //
+-- // NHÂN VẬT & BALO //
 local function getCharacter()
     local char = LocalPlayer.Character
     if not char then return nil, nil, nil end
@@ -373,7 +353,7 @@ local function isHoldingBackpack()
 end
 
 -- // ZONE (VÙNG CẤM AUTO LOOT) //
-local activeDraftZoneStart = nil -- Vector3 điểm A khi đang kéo zone
+local activeDraftZoneStart = nil
 local ZoneVisualsFolder = Instance.new("Folder")
 ZoneVisualsFolder.Name = "SAR_ZoneVisuals"
 ZoneVisualsFolder.Parent = workspace
@@ -423,7 +403,6 @@ local function updateZoneVisuals()
         return
     end
 
-    -- Đồng bộ các Zone đã lưu
     while #SavedZoneParts > #cfg.Zones do
         local oldP = table.remove(SavedZoneParts)
         if oldP and oldP.Parent then pcall(function() oldP:Destroy() end) end
@@ -443,7 +422,6 @@ local function updateZoneVisuals()
         p.CFrame = CFrame.new(centerX, centerY, centerZ)
     end
 
-    -- Hiển thị vùng đang kéo dở từ điểm A đến vị trí hiện tại
     local _, hrp = getCharacter()
     if activeDraftZoneStart and hrp then
         if not DraftZonePart or not DraftZonePart.Parent then
@@ -453,9 +431,7 @@ local function updateZoneVisuals()
         local maxX = math.max(activeDraftZoneStart.X, hrp.Position.X)
         local minZ = math.min(activeDraftZoneStart.Z, hrp.Position.Z)
         local maxZ = math.max(activeDraftZoneStart.Z, hrp.Position.Z)
-        local sizeX = math.max(2, maxX - minX)
-        local sizeZ = math.max(2, maxZ - minZ)
-        DraftZonePart.Size = Vector3.new(sizeX, 5.5, sizeZ)
+        DraftZonePart.Size = Vector3.new(math.max(2, maxX - minX), 5.5, math.max(2, maxZ - minZ))
         DraftZonePart.CFrame = CFrame.new((minX + maxX) * 0.5, hrp.Position.Y + 2.5, (minZ + maxZ) * 0.5)
     elseif DraftZonePart and DraftZonePart.Parent then
         pcall(function() DraftZonePart:Destroy() end)
@@ -475,7 +451,7 @@ local function isPositionInAnyZone(pos)
     return false
 end
 
--- // LƯU TRẠNG THÁI GỐC CỦA LIGHTING //
+-- // LIGHTING //
 local OriginalLighting = {
     Captured = false,
     Ambient = Lighting.Ambient,
@@ -600,12 +576,14 @@ end)
 local DroppedItemsFolder = workspace:FindFirstChild("DroppedItems")
 local CharactersFolder = workspace:FindFirstChild("Characters")
 
--- // MỤC 3: ESP CHỈ DÙNG CHARM MÀU NHẠT XUYÊN TƯỜNG (KHÔNG BOX / KHÔNG CHỮ / KHÔNG MÁU) //
+-- // ESP CHARM XUYÊN TƯỜNG (TÁCH NGÂN SÁCH ITEM & MOB/SURVIVOR + ĐỒNG BỘ SPAWN ĐỘNG) //
 local ZOMBIE_LIGHT_RED  = Color3.fromRGB(255, 130, 140)
 local SURVIVOR_LIGHT_BLUE = Color3.fromRGB(130, 215, 255)
 
 local MobHighlightMap = {}
 local ItemHighlightMap = {}
+local DynamicMobQueue = {}
+local DynamicItemQueue = {}
 
 local function isSurvivorModel(obj)
     if not obj or not obj:IsA("Model") or obj == LocalPlayer.Character then return false end
@@ -662,20 +640,20 @@ local function getItemPart(obj)
     if not obj then return nil end
     if obj:IsA("BasePart") then return obj end
     if obj:IsA("Model") or obj:IsA("Tool") then
-        local mainPart = obj:FindFirstChild("MainPart", true)
+        local mainPart = obj:FindFirstChild("MainPart")
         if mainPart and mainPart:IsA("BasePart") then return mainPart end
-        return obj.PrimaryPart or itemHandle(obj) or obj:FindFirstChildWhichIsA("BasePart", true)
+        if obj.PrimaryPart then return obj.PrimaryPart end
+        local handle = obj:FindFirstChild("Handle") or obj:FindFirstChild("FakeHandle")
+        if handle and handle:IsA("BasePart") then return handle end
+        return obj:FindFirstChildWhichIsA("BasePart")
     end
     return nil
 end
 
-function itemHandle(obj)
-    return obj:FindFirstChild("Handle")
-end
-
--- // HỖ TRỢ MOVEMENT (FIX SPEED HACK KHÔNG KHÓA SPRINT / BUFF SAU KHI TẮT) //
+-- // MOVEMENT (FIX SPEED HACK KHÔNG KHÓA SPRINT/BUFF + AUTO BUNNY NHẢY ĐỀU NHƯ GIỮ SPACE) //
 local savedCanCollide = {}
 local flyBodyVel, flyBodyGyro
+local speedWasActive = false
 
 local function stopFly()
     if flyBodyVel then pcall(function() flyBodyVel:Destroy() end) flyBodyVel = nil end
@@ -695,9 +673,15 @@ local function restoreNoClip()
     table.clear(savedCanCollide)
 end
 
+local function releaseSpeedOverride()
+    -- Không ép cứng WalkSpeed về một số cố định để Sprint / Buff của game hoạt động bình thường
+    speedWasActive = false
+end
+
 local function resetMovementDefaults()
     stopFly()
     restoreNoClip()
+    releaseSpeedOverride()
 end
 
 table.insert(Connections, UserInputService.JumpRequest:Connect(function()
@@ -710,7 +694,7 @@ table.insert(Connections, UserInputService.JumpRequest:Connect(function()
 end))
 
 -- ============================================================================
--- GIAO DIỆN GALAXY DARK (TO HƠN BẢN CŨ, NÚT & CHỮ SÁNG MÀU BLUE)
+-- GIAO DIỆN GALAXY DARK (560 x 520, NÚT & CHỮ SÁNG MÀU BLUE)
 -- ============================================================================
 local guiParent = (typeof(gethui) == "function" and gethui()) or CoreGui
 local okParent = pcall(function()
@@ -728,7 +712,6 @@ ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = guiParent
 
--- Kích thước to hơn bản cũ (560 x 520)
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "GalaxyMain"
 MainFrame.Size = UDim2.new(0, 560, 0, 520)
@@ -764,7 +747,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v17  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v19  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -815,7 +798,6 @@ do
     end))
 end
 
--- 5 Tabs tương ứng Mục 1 -> Mục 5
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -24, 0, 36)
 TabBar.Position = UDim2.new(0, 12, 0, 52)
@@ -1093,25 +1075,26 @@ local function addButton(parent, text, callback)
 end
 
 -- ============================================================================
--- XÂY DỰNG NỘI DUNG TỪNG TAB
+-- NỘI DUNG TỪNG TAB
 -- ============================================================================
 
 -- // TAB 1: AUTO LOOT //
-addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI SURVIVE THE APOCALYPSE)")
+addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI & LOG DATA)")
 bindConfigToggle(LootPage, "Loot Item (On/Off)", "LootEnabled")
-bindConfigToggle(LootPage, "Loot tất cả item (All Items + Wiki/Pack/Blueprint)", "LootAll")
+bindConfigToggle(LootPage, "Loot tất cả item (All Items)", "LootAll")
 bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", "LootByCategory")
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 120, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.05, 1.0, 0.05, "s")
 
-addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS / BATTERIES CẦN BACKPACK | FUEL LOOT TAY)")
+addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (FUEL TẮT ĐỂ LOOT TAY | SCRAPS & PIN CẦN BALO)")
 local lootCatDefs = {
     { key = "Food",       label = "Đồ ăn (Food)" },
-    { key = "Weapons",    label = "Vũ khí (Gun + Melee)" },
+    { key = "Weapons",    label = "Vũ khí (Gun + Melee + Throwable)" },
     { key = "Medical",    label = "Máu (Medkit + Compounds)" },
+    { key = "Fuels",      label = "Xăng (Fuels - Khóa an toàn tránh bốc hơi)" },
     { key = "Scraps",     label = "Phế liệu (Scraps - Cần cầm Backpack)" },
     { key = "Batteries",  label = "Pin (Batteries / Battery Pack - Cần cầm Backpack)" },
-    { key = "Blueprints", label = "Bản vẽ (Tất cả * Blueprint)" },
+    { key = "Blueprints", label = "Bản vẽ (Blueprints & Structures)" },
     { key = "Other",      label = "Khác (Ammo, Armor [10x], Good/Great Backpack [10x], Tools)" },
 }
 
@@ -1127,12 +1110,12 @@ for _, info in ipairs(lootCatDefs) do
 end
 
 addSectionHeader(LootPage, "CHẾ ĐỘ DƯỚI CÙNG AUTO LOOT")
-bindConfigToggle(LootPage, "mode (Nhặt không cần Backpack - Chỉ áp dụng Loot tất cả item)", "NoBackpackMode")
+bindConfigToggle(LootPage, "mode (Không cần Backpack - Chỉ áp dụng Loot tất cả item)", "NoBackpackMode")
 
--- // TAB 2: KILL AURA (GIỮ NGUYÊN CƠ CHẾ CŨ + THÊM AUTO CLICK) //
-addSectionHeader(AuraPage, "KILL AURA & AUTO CLICK")
-bindConfigToggle(AuraPage, "Bật Kill Aura (AoE Remote)", "KillAura")
-bindConfigToggle(AuraPage, "Auto Click (Không chiếm chuột - Khi Kill Aura đánh & cầm vũ khí)", "AutoClick")
+-- // TAB 2: KILL AURA //
+addSectionHeader(AuraPage, "KILL AURA")
+bindConfigToggle(AuraPage, "Bật Kill Aura", "KillAura")
+bindConfigToggle(AuraPage, "Mô phỏng vung vũ khí (Không chiếm chuột / Không bấm màn hình)", "AutoClick")
 bindConfigToggle(AuraPage, "Tự cầm vũ khí (Auto-Equip)", "AutoEquip")
 bindConfigToggle(AuraPage, "Extended Range (+2 studs)", "ExtendedRange")
 addStepper(AuraPage, "Tầm đánh (Base Range)", "BaseRange", 4, 32, 2, " st")
@@ -1148,22 +1131,18 @@ table.insert(UIRefreshers, function()
     priorityBtn.Text = "Ưu tiên: " .. cfg.TargetPriority
 end)
 
--- // TAB 3: ESP (CHỈ 2 LOẠI: CHARM MÀU NHẠT XUYÊN TƯỜNG + PHẠM VI QUÉT ESP) //
-addSectionHeader(ESPPage, "ESP CHARM XUYÊN TƯỜNG (QUÉT LIÊN TỤC)")
-bindConfigToggle(ESPPage, "1. Charm màu nhạt (Zombie đỏ nhạt / Survivors xanh nhạt / Item)", "ESPEnabled", function(state)
+-- // TAB 3: ESP //
+addSectionHeader(ESPPage, "ESP CHARM XUYÊN TƯỜNG (TÁCH NGÂN SÁCH & CẬP NHẬT LIÊN TỤC)")
+bindConfigToggle(ESPPage, "1. Charm màu nhạt (Zombie / Survivors / Item theo loại)", "ESPEnabled", function(state)
     if not state then clearAllHighlights() end
 end)
 addStepper(ESPPage, "2. Phạm vi quét ESP", "ESPMaxDistance", 50, 1500, 50, " st")
 
--- // TAB 4: PLAYER MOVEMENT //
+-- // TAB 4: PLAYER //
 addSectionHeader(PlayerPage, "PLAYER MOVEMENT")
 bindConfigToggle(PlayerPage, "Speed Hack", "SpeedHack", function(state)
     if not state then
-        -- Khi tắt SpeedHack, không khóa cứng WalkSpeed để Shift-Sprint / Buff vẫn hoạt động bình thường
-        local _, _, h = getCharacter()
-        if h and h.WalkSpeed == cfg.WalkSpeed then
-            pcall(function() h.WalkSpeed = 16 end)
-        end
+        releaseSpeedOverride()
     end
 end)
 addStepper(PlayerPage, "Walk Speed", "WalkSpeed", 16, 220, 4, " st/s")
@@ -1324,7 +1303,6 @@ createZoneBtn = addButton(MiscPage, "Create Zone (1: Đặt điểm A -> 2: Xác
         local minZ = math.min(pA.Z, pD.Z)
         local maxZ = math.max(pA.Z, pD.Z)
 
-        -- Đảm bảo vùng vuông tối thiểu 4x4 studs nếu người chơi đứng gần nhau
         if (maxX - minX) < 4 then
             local cx = (minX + maxX) * 0.5
             minX, maxX = cx - 2, cx + 2
@@ -1351,7 +1329,6 @@ createZoneBtn = addButton(MiscPage, "Create Zone (1: Đặt điểm A -> 2: Xác
     end
 end)
 
--- Lắng nghe phím tắt ẩn/hiện menu
 table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp)
     if not Running then return end
     if input.UserInputType == Enum.UserInputType.Keyboard then
@@ -1373,7 +1350,7 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
 end))
 
 -- ============================================================================
--- LOGIC 1: AUTO LOOT (WIKI CATEGORIES + BACKPACK LOCK + 10X CAP + NO-BACKPACK MODE + ZONE)
+-- LOGIC 1: AUTO LOOT (GIỮ AN TOÀN CHO FUEL, GIỚI HẠN 10X, BALO, ZONE)
 -- ============================================================================
 local function getCandidateNames(obj)
     local names = { tostring(obj.Name or "") }
@@ -1394,36 +1371,28 @@ local function shouldLootObject(obj, part)
         return false
     end
 
-    -- Không nhặt đồ nằm trong bất kỳ Zone cấm nào
     if isPositionInAnyZone(part.Position) then
         return false
     end
 
     local names = getCandidateNames(obj)
-    local primaryLower = string.lower(names[1] or "")
-
-    -- Kiểm tra giới hạn 10 lần cho Armor và Good Backpack / Great Backpack
     for _, n in ipairs(names) do
-        local nl = string.lower(n)
-        if isLimitedItemExhausted(nl) then
+        if isLimitedItemExhausted(string.lower(n)) then
             return false
         end
     end
 
     local cat = classifyItemCategory(obj)
 
-    -- Loại bỏ hoàn toàn Fuels khỏi Auto Loot (cả Loot tất cả lẫn Loot theo mục) để người chơi loot thủ công, tránh biến mất Fuel
+    -- Không tự nhặt Fuels để tránh hiện tượng biến mất/bốc hơi khi lại gần
     if cat == "Fuels" then
         return false
     end
 
     local holdingBackpack = isHoldingBackpack()
-
-    -- Mode đặc biệt ở dưới cùng Auto Loot: chỉ áp dụng cho "Loot tất cả item" (LootAll)
     local bypassBackpackForAll = (cfg.LootAll and cfg.NoBackpackMode)
-
-    -- Yêu cầu cầm Backpack cho Scraps / Batteries (trừ khi bật NoBackpackMode khi đang LootAll)
     local needsBackpack = (cat == "Scraps" or cat == "Batteries")
+
     if needsBackpack and not holdingBackpack and not bypassBackpackForAll then
         return false
     end
@@ -1436,7 +1405,6 @@ local function shouldLootObject(obj, part)
         return cfg.LootCategories[cat] == true
     end
 
-    -- Fallback nếu chỉ bật LootEnabled mà chưa bật LootAll hoặc LootByCategory
     return false
 end
 
@@ -1505,21 +1473,7 @@ task.spawn(function()
             DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
 
             if hrp and DroppedItemsFolder then
-                local seen = {}
-                local candidates = {}
-
-                local function addCandidate(obj)
-                    if obj and not seen[obj] then
-                        seen[obj] = true
-                        table.insert(candidates, obj)
-                    end
-                end
-
-                for _, child in ipairs(DroppedItemsFolder:GetChildren()) do
-                    addCandidate(child)
-                end
-
-                for _, item in ipairs(candidates) do
+                for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
                     local part = getItemPart(item)
                     if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
                         if shouldLootObject(item, part) then
@@ -1534,7 +1488,7 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- LOGIC 2: KILL AURA (GIỮ NGUYÊN CƠ CHẾ CŨ) + AUTO CLICK KHÔNG CHIẾM CHUỘT
+-- LOGIC 2: KILL AURA + MÔ PHỎNG VUNG VŨ KHÍ KHÔNG CHIẾM CHUỘT
 -- ============================================================================
 local function isMeleeWeapon(tool)
     if not tool or not tool:IsA("Tool") then return false end
@@ -1594,6 +1548,14 @@ end
 
 local IsActivelyHittingWithWeapon = false
 
+local function simulateWeaponSwingVisual(tool)
+    if not tool or not tool:IsA("Tool") then return end
+    local swingEv = tool:FindFirstChild("SwingEvent")
+    if swingEv and swingEv:IsA("BindableEvent") then
+        pcall(function() swingEv:Fire() end)
+    end
+end
+
 task.spawn(function()
     while Running do
         if cfg.KillAura then
@@ -1624,6 +1586,9 @@ task.spawn(function()
                         end
 
                         if #targetModels > 0 then
+                            if cfg.AutoClick then
+                                simulateWeaponSwingVisual(tool)
+                            end
                             if swingRemote and swingRemote:IsA("RemoteEvent") then
                                 pcall(function() swingRemote:FireServer() end)
                             end
@@ -1670,34 +1635,12 @@ task.spawn(function()
     end
 end)
 
--- Auto Click không chiếm chuột: chỉ chạy khi KillAura đang gây sát thương cho quái trong phạm vi và đang cầm vũ khí
-task.spawn(function()
-    while Running do
-        if cfg.AutoClick and cfg.KillAura and IsActivelyHittingWithWeapon then
-            local char = LocalPlayer.Character
-            local equippedTool = char and char:FindFirstChildOfClass("Tool")
-            if equippedTool then
-                pcall(function()
-                    if typeof(equippedTool.Activate) == "function" then
-                        equippedTool:Activate()
-                    end
-                end)
-                pcall(function()
-                    local vp = Camera.ViewportSize
-                    VirtualInputManager:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, true, game, 1)
-                    task.wait(0.03)
-                    VirtualInputManager:SendMouseButtonEvent(vp.X * 0.5, vp.Y * 0.5, 0, false, game, 1)
-                end)
-            end
-        end
-        task.wait(0.12)
-    end
-end)
+-- ============================================================================
+-- LOGIC 3, 4 & 5: ESP TÁCH NGÂN SÁCH + ĐỒNG BỘ SPAWN ĐỘNG + MOVEMENT + ZONE
+-- ============================================================================
+local MAX_MOB_HIGHLIGHTS  = 16
+local MAX_ITEM_HIGHLIGHTS = 20
 
--- ============================================================================
--- LOGIC 3, 4 & 5: ESP LIÊN TỤC (TỰ ĐỘNG ĐỒNG BỘ MỤC MỚI / SPAWN MỚI) + MOVEMENT + ZONE
--- ============================================================================
-local MAX_ACTIVE_HIGHLIGHTS = 30
 local ESPHolderFolder = Instance.new("Folder")
 ESPHolderFolder.Name = "SAR_ESP_Highlights"
 ESPHolderFolder.Parent = workspace
@@ -1714,6 +1657,33 @@ local function ensureHighlight(map, keyObj, name)
     return hl
 end
 
+local function applyCharmToSingleMob(obj, myHRP, maxRange)
+    if not cfg.ESPEnabled or not obj or not obj.Parent or not obj:IsA("Model") or obj == LocalPlayer.Character then
+        return
+    end
+    local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
+    local hum = obj:FindFirstChildOfClass("Humanoid")
+    if not root or not hum or hum.Health <= 0 then return end
+    local dist = myHRP and (myHRP.Position - root.Position).Magnitude or 0
+    if dist <= maxRange then
+        local hl = ensureHighlight(MobHighlightMap, obj, "SAR_MobCharm")
+        local col = isSurvivorModel(obj) and SURVIVOR_LIGHT_BLUE or ZOMBIE_LIGHT_RED
+        setHighlightState(obj, hl, true, col)
+    end
+end
+
+local function applyCharmToSingleItem(item, myHRP, maxRange)
+    if not cfg.ESPEnabled or not item or not item.Parent then return end
+    local part = getItemPart(item)
+    if not part or not part.Parent then return end
+    local dist = myHRP and (myHRP.Position - part.Position).Magnitude or 0
+    if dist <= maxRange then
+        local hl = ensureHighlight(ItemHighlightMap, item, "SAR_ItemCharm")
+        local _, catColor = classifyItemCategory(item)
+        setHighlightState(item, hl, true, catColor)
+    end
+end
+
 local function refreshESPContinuous()
     if not cfg.ESPEnabled then
         clearAllHighlights()
@@ -1725,8 +1695,24 @@ local function refreshESPContinuous()
     DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
 
     local maxRange = math.max(10, tonumber(cfg.ESPMaxDistance) or 450)
-    local activeBudget = MAX_ACTIVE_HIGHLIGHTS
 
+    -- Xử lý nhanh các thực thể vừa spawn động (rương, thính, trạm xăng, công trình vỡ, boss, zombie mới)
+    if #DynamicMobQueue > 0 then
+        local qMobs = DynamicMobQueue
+        DynamicMobQueue = {}
+        for _, mObj in ipairs(qMobs) do
+            applyCharmToSingleMob(mObj, myHRP, maxRange)
+        end
+    end
+    if #DynamicItemQueue > 0 then
+        local qItems = DynamicItemQueue
+        DynamicItemQueue = {}
+        for _, iObj in ipairs(qItems) do
+            applyCharmToSingleItem(iObj, myHRP, maxRange)
+        end
+    end
+
+    -- 1. Ngân sách riêng cho Mob / Survivor
     local seenMobs = {}
     local mobCandidates = {}
     local mobContainer = CharactersFolder or workspace
@@ -1753,11 +1739,11 @@ local function refreshESPContinuous()
     end
 
     table.sort(mobCandidates, function(a, b) return a.Dist < b.Dist end)
-
+    local mobBudget = MAX_MOB_HIGHLIGHTS
     for _, entry in ipairs(mobCandidates) do
         local hl = ensureHighlight(MobHighlightMap, entry.Model, "SAR_MobCharm")
-        if activeBudget > 0 then
-            activeBudget = activeBudget - 1
+        if mobBudget > 0 then
+            mobBudget = mobBudget - 1
             setHighlightState(entry.Model, hl, true, entry.Color)
         else
             setHighlightState(entry.Model, hl, false, entry.Color)
@@ -1771,11 +1757,12 @@ local function refreshESPContinuous()
         end
     end
 
+    -- 2. Ngân sách riêng cho Item (không bị Mob chiếm hết slot)
     local seenItems = {}
     local itemCandidates = {}
     if DroppedItemsFolder then
         for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
-            local part = item:IsA("BasePart") and item or item.PrimaryPart or item:FindFirstChild("MainPart") or item:FindFirstChild("Handle") or item:FindFirstChildWhichIsA("BasePart")
+            local part = getItemPart(item)
             if part and part.Parent then
                 seenItems[item] = true
                 local dist = myHRP and (myHRP.Position - part.Position).Magnitude or 0
@@ -1795,11 +1782,11 @@ local function refreshESPContinuous()
     end
 
     table.sort(itemCandidates, function(a, b) return a.Dist < b.Dist end)
-
+    local itemBudget = MAX_ITEM_HIGHLIGHTS
     for _, entry in ipairs(itemCandidates) do
         local hl = ensureHighlight(ItemHighlightMap, entry.Item, "SAR_ItemCharm")
-        if activeBudget > 0 then
-            activeBudget = activeBudget - 1
+        if itemBudget > 0 then
+            itemBudget = itemBudget - 1
             setHighlightState(entry.Item, hl, true, entry.Color)
         else
             setHighlightState(entry.Item, hl, false, entry.Color)
@@ -1814,13 +1801,46 @@ local function refreshESPContinuous()
     end
 end
 
--- Quét ESP định kỳ nhẹ nhàng (0.35s/lần, không chạy trong RenderStepped để tránh tụt FPS khi có 700+ vật phẩm)
+-- Gắn sự kiện ChildAdded / ChildRemoved để bắt ngay vật phẩm & zombie sinh ra động
+local function hookDynamicContainers()
+    DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
+    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
+
+    if DroppedItemsFolder then
+        table.insert(Connections, DroppedItemsFolder.ChildAdded:Connect(function(child)
+            if Running and cfg.ESPEnabled then
+                table.insert(DynamicItemQueue, child)
+            end
+        end))
+        table.insert(Connections, DroppedItemsFolder.ChildRemoved:Connect(function(child)
+            local hl = ItemHighlightMap[child]
+            if hl and hl.Parent then pcall(function() hl:Destroy() end) end
+            ItemHighlightMap[child] = nil
+        end))
+    end
+
+    if CharactersFolder then
+        table.insert(Connections, CharactersFolder.ChildAdded:Connect(function(child)
+            if Running and cfg.ESPEnabled then
+                table.insert(DynamicMobQueue, child)
+            end
+        end))
+        table.insert(Connections, CharactersFolder.ChildRemoved:Connect(function(child)
+            local hl = MobHighlightMap[child]
+            if hl and hl.Parent then pcall(function() hl:Destroy() end) end
+            MobHighlightMap[child] = nil
+        end))
+    end
+end
+
+hookDynamicContainers()
+
 task.spawn(function()
     while Running do
         if cfg.ESPEnabled then
             pcall(refreshESPContinuous)
         end
-        task.wait(0.35)
+        task.wait(0.25)
     end
 end)
 
@@ -1834,23 +1854,25 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
     end
 
     if char and hum and hum.Health > 0 then
+        -- Speed Hack: chỉ áp dụng khi bật; khi tắt sẽ không khóa cứng WalkSpeed
         if cfg.SpeedHack then
+            speedWasActive = true
             hum.WalkSpeed = cfg.WalkSpeed
+        elseif speedWasActive then
+            releaseSpeedOverride()
         end
 
         if cfg.AutoSprint and hum.MoveDirection.Magnitude > 0.05 then
             if not cfg.SpeedHack then
                 hum.WalkSpeed = math.max(hum.WalkSpeed, 24)
             end
-            pcall(function()
-                VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.LeftShift, false, game)
-            end)
         end
 
+        -- Auto Bunny: nhảy liên tục đều nhịp tương tự giữ Space khi chạm đất/đang chạy
         if cfg.BunnyHop and hum.MoveDirection.Magnitude > 0.05 then
             local state = hum:GetState()
-            if state == Enum.HumanoidStateType.Running or state == Enum.HumanoidStateType.Landed then
-                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
+                hum.Jump = true
             end
         end
 
@@ -1939,4 +1961,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v18] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v19] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
