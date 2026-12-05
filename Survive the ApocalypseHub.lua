@@ -1,7 +1,7 @@
 -- ============================================================================
--- SAR_Hub_v23.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- SAR_Hub_v24.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
---                     + Bring All Item (Teleport Cluster & Loot Before Snapback)
+--                     + Bring All Item (Continuous CFrame Pin + Dwell & Step Delay)
 --                     + Instant Full-Map ESP + Clean Kill Aura + Fixed Speed/BunnyHop + Zone
 -- Game: Survive the Apocalypse (PlaceId: 80541014082159)
 -- ============================================================================
@@ -45,10 +45,11 @@ local DEFAULT_CONFIG = {
     UseTouch = true,
     UsePrompt = true,
 
-    -- Bring All Item (Cách A: Teleport tới từng cụm item trên bản đồ để Auto Loot quét trước khi server kéo lùi)
+    -- Bring All Item (Ghim tọa độ liên tục tại cụm item trong suốt Dwell Delay để loot kịp trước khi snapback)
     BringAllItems = false,
     BringClusterRadius = 28,
-    BringDwellDelay = 0.15,
+    BringDwellDelay = 0.45,
+    BringStepDelay = 0.15,
     BringStopAfterPass = true,
 
     LootCategories = {
@@ -173,7 +174,6 @@ local function isLimitedEquipAlreadyOwned(group)
                 if childGroup == group then
                     return true
                 end
-                -- Nâng cấp balo: nếu đang có Great Backpack thì bỏ qua Good Backpack / Standard Backpack
                 if group == "GoodBackpack" and childGroup == "GreatBackpack" then
                     return true
                 end
@@ -184,7 +184,6 @@ local function isLimitedEquipAlreadyOwned(group)
         end
     end
 
-    -- Kiểm tra thêm Attribute trang bị trên Character nếu game gắn cờ giáp/mặt nạ
     local char = LocalPlayer.Character
     if char then
         if group == "GasMask" and (char:GetAttribute("HasGasMask") == true or char:GetAttribute("GasMask") == true) then
@@ -299,7 +298,6 @@ local function loadConfigFromFile()
             end
         end
     end
-    -- Luôn giữ BringAllItems tắt khi mới nạp script để tránh tự teleport ngoài ý muốn
     cfg.BringAllItems = false
     return true
 end
@@ -362,7 +360,6 @@ local LOOT_COLORS = {
     Other      = ESP_COLORS.Utilities,
 }
 
--- Danh sách từ khóa chuẩn Wiki & Log Data (dùng chung cho cả LootAll, LootByCategory và ESP)
 local KEYWORDS = {
     Fuel = {
         "fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
@@ -448,7 +445,6 @@ local function isFuelObject(itemObj)
     return itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel")
 end
 
--- Phân loại chi tiết theo Wiki & Attributes thực tế
 local function classifyDetailedItem(itemObj)
     if not itemObj then return "Utilities", ESP_COLORS.Utilities end
     local lowerName = string.lower(tostring(itemObj.Name or ""))
@@ -493,7 +489,6 @@ local function classifyDetailedItem(itemObj)
     return "Utilities", ESP_COLORS.Utilities
 end
 
--- Ánh xạ chuẩn sang 7 mục của Auto Loot
 local function classifyLootCategory(itemObj)
     if isFuelObject(itemObj) then
         return "Fuels", ESP_COLORS.Fuel
@@ -1211,7 +1206,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v23  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v24  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1552,10 +1547,11 @@ bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", 
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 150, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.02, 1.0, 0.02, "s")
 
-addSectionHeader(LootPage, "BRING ALL ITEM (TELEPORT TỚI CỤM ITEM & LOOT TRƯỚC KHI GIẬT VỀ)")
-bindConfigToggle(LootPage, "Bring All Item (Bật dịch chuyển qua từng cụm item)", "BringAllItems")
+addSectionHeader(LootPage, "BRING ALL ITEM (GHIM VỊ TRÍ TẠI CỤM ITEM ĐỂ LOOT TRƯỚC KHI GIẬT VỀ)")
+bindConfigToggle(LootPage, "Bring All Item (Bật dịch chuyển & ghim từng cụm item)", "BringAllItems")
 addStepper(LootPage, "Phạm vi gom cụm (Cluster Radius)", "BringClusterRadius", 12, 80, 4, " st")
-addStepper(LootPage, "Thời gian dừng tại cụm (Dwell Delay)", "BringDwellDelay", 0.05, 0.60, 0.05, "s")
+addStepper(LootPage, "Thời gian dừng/ghim tại cụm (Dwell Delay)", "BringDwellDelay", 0.20, 1.50, 0.05, "s")
+addStepper(LootPage, "Độ trễ chuyển cụm (Step Delay)", "BringStepDelay", 0.05, 0.80, 0.05, "s")
 bindConfigToggle(LootPage, "Tự tắt Bring All sau 1 vòng quét bản đồ", "BringStopAfterPass")
 
 addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS & PIN CẦN BALO | ARMOR/BALO/GAS MASK GIỚI HẠN 10X)")
@@ -1898,14 +1894,13 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
 end))
 
 -- ============================================================================
--- LOGIC 1: AUTO LOOT + FIXED 10X/OWNED LIMIT + BRING ALL ITEM (TELEPORT & LOOT)
+-- LOGIC 1: AUTO LOOT + FIXED 10X/OWNED LIMIT + BRING ALL ITEM (CONTINUOUS PIN)
 -- ============================================================================
 local function shouldLootObject(obj, part, forceAllForBring)
     if not obj or not obj.Parent or not part or not part.Parent then
         return false
     end
 
-    -- Tuyệt đối không động vào Fuel để tránh bốc hơi khi lại gần
     if isFuelObject(obj) then
         return false
     end
@@ -1914,7 +1909,6 @@ local function shouldLootObject(obj, part, forceAllForBring)
         return false
     end
 
-    -- Kiểm tra giới hạn 10 lần & kiểm tra đã trang bị/sở hữu cho Armor, Good/Great Backpack, Gas Mask
     if isLimitedEquipBlocked(obj) then
         return false
     end
@@ -1954,14 +1948,13 @@ local function triggerDragDetectorIfPresent(rootObj)
     end
 end
 
-local function executePickup(item, part, hrp)
+local function executePickup(item, part, hrp, ignoreCooldown)
     local now = os.clock()
-    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.16 then
+    if not ignoreCooldown and recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.14 then
         return
     end
     recentItemAttempt[item] = now
 
-    -- Ghi nhận 1 lần thử cho nhóm trang bị giới hạn (Armor, Good/Great Backpack, Gas Mask)
     recordLimitedEquipAttempt(item)
 
     local targets = { item }
@@ -2026,7 +2019,7 @@ task.spawn(function()
                     local part = getTargetPart(item)
                     if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
                         if shouldLootObject(item, part, false) then
-                            executePickup(item, part, hrp)
+                            executePickup(item, part, hrp, false)
                             batchCount = batchCount + 1
                             if batchCount >= 12 then
                                 batchCount = 0
@@ -2041,11 +2034,12 @@ task.spawn(function()
     end
 end)
 
--- Vòng lặp Bring All Item (Cách A: Teleport tới từng cụm item và loot trước khi server kéo lùi)
+-- Vòng lặp Bring All Item (Ghim CFrame liên tục trong suốt Dwell Delay + chờ item biến mất trước khi sang cụm mới)
+local activeBringPinPos = nil
+
 local function buildBringItemClusters(hrp)
     local validEntries = {}
     local items = collectDroppedItems()
-    -- Nếu người dùng chưa bật LootAll hay LootByCategory thì Bring All mặc định áp dụng Loot All an toàn
     local useFallbackAll = (not cfg.LootAll and not cfg.LootByCategory)
 
     for _, item in ipairs(items) do
@@ -2085,6 +2079,18 @@ local function buildBringItemClusters(hrp)
     return clusters, useFallbackAll
 end
 
+local function hasRemainingLootableInRadius(centerPos, scanRadius, useFallbackAll)
+    for _, item in ipairs(collectDroppedItems()) do
+        local p = getTargetPart(item)
+        if p and p.Parent and (centerPos - p.Position).Magnitude <= scanRadius then
+            if shouldLootObject(item, p, useFallbackAll) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 task.spawn(function()
     while Running do
         if cfg.BringAllItems then
@@ -2093,13 +2099,13 @@ task.spawn(function()
 
             if hrp and hum and hum.Health > 0 and DroppedItemsFolder then
                 local clusters, useFallbackAll = buildBringItemClusters(hrp)
-                local dwellDelay = math.max(0.05, tonumber(cfg.BringDwellDelay) or 0.15)
+                local dwellDelay = math.max(0.20, tonumber(cfg.BringDwellDelay) or 0.45)
+                local stepDelay = math.max(0.05, tonumber(cfg.BringStepDelay) or 0.15)
                 local scanRadius = math.max(cfg.PickupRadius, tonumber(cfg.BringClusterRadius) or 28)
 
                 for _, cl in ipairs(clusters) do
                     if not Running or not cfg.BringAllItems then break end
 
-                    -- Tìm điểm item còn tồn tại trong cụm
                     local targetPart = nil
                     for _, entry in ipairs(cl.Entries) do
                         if entry.Item and entry.Item.Parent and entry.Part and entry.Part.Parent and shouldLootObject(entry.Item, entry.Part, useFallbackAll) then
@@ -2109,34 +2115,58 @@ task.spawn(function()
                     end
 
                     if targetPart and hrp and hrp.Parent then
-                        -- Teleport nhân vật tới vị trí cụm item
-                        pcall(function()
-                            hrp.AssemblyLinearVelocity = Vector3.zero
-                            hrp.CFrame = CFrame.new(targetPart.Position + Vector3.new(0, 2.5, 0))
-                        end)
+                        local pinPos = targetPart.Position + Vector3.new(0, 2.5, 0)
+                        activeBringPinPos = pinPos
 
-                        -- Quét nhặt ngay toàn bộ vật phẩm hợp lệ trong vùng vừa nhảy tới trước khi server snapback
                         local startWait = os.clock()
                         while (os.clock() - startWait) < dwellDelay do
                             if not Running or not cfg.BringAllItems then break end
+                            if not hrp or not hrp.Parent then break end
+
+                            -- Cập nhật vị trí ghim liên tục theo item nếu item chưa biến mất
+                            if targetPart and targetPart.Parent then
+                                pinPos = targetPart.Position + Vector3.new(0, 2.5, 0)
+                                activeBringPinPos = pinPos
+                            end
+
+                            pcall(function()
+                                hrp.AssemblyLinearVelocity = Vector3.zero
+                                hrp.CFrame = CFrame.new(pinPos)
+                            end)
+
+                            -- Bắn nhặt ngay khi đang ghim tại cụm item
+                            local anyLeft = false
                             for _, item in ipairs(collectDroppedItems()) do
                                 local p = getTargetPart(item)
-                                if p and p.Parent and (hrp.Position - p.Position).Magnitude <= scanRadius then
+                                if p and p.Parent and (pinPos - p.Position).Magnitude <= scanRadius then
                                     if shouldLootObject(item, p, useFallbackAll) then
-                                        executePickup(item, p, hrp)
+                                        anyLeft = true
+                                        executePickup(item, p, hrp, true)
                                     end
                                 end
                             end
-                            task.wait(0.03)
+
+                            -- Nếu tất cả item trong cụm đã biến mất khỏi DroppedItems thì sang cụm tiếp theo sớm
+                            if not anyLeft and not hasRemainingLootableInRadius(pinPos, scanRadius, useFallbackAll) then
+                                break
+                            end
+
+                            RunService.Heartbeat:Wait()
                         end
+
+                        activeBringPinPos = nil
+                        task.wait(stepDelay)
                     end
                 end
 
+                activeBringPinPos = nil
                 if cfg.BringStopAfterPass and cfg.BringAllItems then
                     cfg.BringAllItems = false
                     refreshAllUI()
                 end
             end
+        else
+            activeBringPinPos = nil
         end
         task.wait(0.15)
     end
@@ -2304,6 +2334,13 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
         pcall(updateZoneVisuals)
     end
 
+    if char and myHRP and activeBringPinPos and cfg.BringAllItems then
+        pcall(function()
+            myHRP.AssemblyLinearVelocity = Vector3.zero
+            myHRP.CFrame = CFrame.new(activeBringPinPos)
+        end)
+    end
+
     if char and hum and hum.Health > 0 then
         if cfg.SpeedHack then
             speedWasActive = true
@@ -2381,6 +2418,7 @@ end))
 local function cleanup()
     Running = false
     cfg.BringAllItems = false
+    activeBringPinPos = nil
     if cfg.AutoSave then
         pcall(saveConfigNow)
     end
@@ -2411,4 +2449,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v23] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v24] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
