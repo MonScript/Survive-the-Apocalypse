@@ -1,6 +1,7 @@
 -- ============================================================================
--- SAR_Hub_v22.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
---                     + Tear Gas, Gas Mask & All Wiki Items in Both LootAll & Category Loot
+-- SAR_Hub_v23.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+--                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
+--                     + Bring All Item (Teleport Cluster & Loot Before Snapback)
 --                     + Instant Full-Map ESP + Clean Kill Aura + Fixed Speed/BunnyHop + Zone
 -- Game: Survive the Apocalypse (PlaceId: 80541014082159)
 -- ============================================================================
@@ -32,7 +33,7 @@ local canSaveFiles = (typeof(writefile) == "function" and typeof(readfile) == "f
 local DEFAULT_CONFIG = {
     AutoSave = true,
 
-    -- Mục 1: Auto Loot (Đã xóa Fuel; cập nhật đầy đủ từ khóa Wiki cho cả LootAll & LootByCategory)
+    -- Mục 1: Auto Loot & Bring All Item
     LootEnabled = false,
     LootAll = false,
     LootByCategory = false,
@@ -43,6 +44,13 @@ local DEFAULT_CONFIG = {
     UseBackpackRemote = true,
     UseTouch = true,
     UsePrompt = true,
+
+    -- Bring All Item (Cách A: Teleport tới từng cụm item trên bản đồ để Auto Loot quét trước khi server kéo lùi)
+    BringAllItems = false,
+    BringClusterRadius = 28,
+    BringDwellDelay = 0.15,
+    BringStopAfterPass = true,
+
     LootCategories = {
         Food = false,
         Weapons = false,
@@ -120,30 +128,106 @@ end
 getgenv().SARConfig = deepCopy(DEFAULT_CONFIG)
 local cfg = getgenv().SARConfig
 
--- // GIỚI HẠN 10 LẦN/MÓN CHO ARMOR & GOOD/GREAT BACKPACK //
+-- // GIỚI HẠN 10 LẦN & KIỂM TRA SỞ HỮU CHO ARMOR / BACKPACK / GAS MASK //
 local LimitedPickupCount = {}
+local BlacklistedEquipInstances = setmetatable({}, { __mode = "k" })
 local MAX_LIMITED_PICKUPS = 10
 
-local function isLimitedEquipItem(nameLower)
-    if string.find(nameLower, "good backpack", 1, true) or string.find(nameLower, "great backpack", 1, true) then
+local function getLimitedEquipGroup(obj)
+    if not obj then return nil end
+    local lowerName = string.lower(tostring(obj.Name or ""))
+    local itemTypeAttr = string.lower(tostring(obj:GetAttribute("ItemType") or ""))
+    local toolTypeAttr = string.lower(tostring(obj:GetAttribute("ToolType") or ""))
+
+    if itemTypeAttr == "gasmask" or string.find(lowerName, "gas mask", 1, true) then
+        return "GasMask"
+    end
+    if string.find(lowerName, "great backpack", 1, true) then
+        return "GreatBackpack"
+    end
+    if string.find(lowerName, "good backpack", 1, true) then
+        return "GoodBackpack"
+    end
+    if toolTypeAttr == "backpack" or string.find(lowerName, "backpack", 1, true) then
+        return "StandardBackpack"
+    end
+    if itemTypeAttr == "armor"
+        or string.find(lowerName, "armor", 1, true)
+        or string.find(lowerName, "helmet", 1, true)
+        or string.find(lowerName, "vest", 1, true)
+        or string.find(lowerName, "kevlar", 1, true)
+        or string.find(lowerName, "hazmat", 1, true) then
+        return "Armor"
+    end
+    return nil
+end
+
+local function isLimitedEquipAlreadyOwned(group)
+    if not group then return false end
+    local containers = { LocalPlayer.Character, LocalPlayer:FindFirstChild("Backpack") }
+
+    for _, container in ipairs(containers) do
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                local childGroup = getLimitedEquipGroup(child)
+                if childGroup == group then
+                    return true
+                end
+                -- Nâng cấp balo: nếu đang có Great Backpack thì bỏ qua Good Backpack / Standard Backpack
+                if group == "GoodBackpack" and childGroup == "GreatBackpack" then
+                    return true
+                end
+                if group == "StandardBackpack" and (childGroup == "GoodBackpack" or childGroup == "GreatBackpack") then
+                    return true
+                end
+            end
+        end
+    end
+
+    -- Kiểm tra thêm Attribute trang bị trên Character nếu game gắn cờ giáp/mặt nạ
+    local char = LocalPlayer.Character
+    if char then
+        if group == "GasMask" and (char:GetAttribute("HasGasMask") == true or char:GetAttribute("GasMask") == true) then
+            return true
+        end
+        if group == "Armor" then
+            local armorVal = char:GetAttribute("Armor") or char:GetAttribute("ArmorTier")
+            if (typeof(armorVal) == "number" and armorVal > 0) or (typeof(armorVal) == "string" and armorVal ~= "") then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function isLimitedEquipBlocked(obj)
+    if not obj then return false end
+    if BlacklistedEquipInstances[obj] then
         return true
     end
-    if string.find(nameLower, "armor", 1, true) or string.find(nameLower, "helmet", 1, true) or string.find(nameLower, "vest", 1, true) or string.find(nameLower, "kevlar", 1, true) then
+    local group = getLimitedEquipGroup(obj)
+    if not group then
+        return false
+    end
+    if isLimitedEquipAlreadyOwned(group) then
+        BlacklistedEquipInstances[obj] = true
+        return true
+    end
+    if (LimitedPickupCount[group] or 0) >= MAX_LIMITED_PICKUPS then
+        BlacklistedEquipInstances[obj] = true
         return true
     end
     return false
 end
 
-local function isLimitedItemExhausted(nameLower)
-    if not isLimitedEquipItem(nameLower) then
-        return false
-    end
-    return (LimitedPickupCount[nameLower] or 0) >= MAX_LIMITED_PICKUPS
-end
-
-local function recordLimitedItemPickup(nameLower)
-    if isLimitedEquipItem(nameLower) then
-        LimitedPickupCount[nameLower] = (LimitedPickupCount[nameLower] or 0) + 1
+local function recordLimitedEquipAttempt(obj)
+    local group = getLimitedEquipGroup(obj)
+    if not group then return end
+    local nextCount = (LimitedPickupCount[group] or 0) + 1
+    LimitedPickupCount[group] = nextCount
+    if nextCount >= MAX_LIMITED_PICKUPS then
+        BlacklistedEquipInstances[obj] = true
     end
 end
 
@@ -215,6 +299,8 @@ local function loadConfigFromFile()
             end
         end
     end
+    -- Luôn giữ BringAllItems tắt khi mới nạp script để tránh tự teleport ngoài ý muốn
+    cfg.BringAllItems = false
     return true
 end
 
@@ -407,7 +493,7 @@ local function classifyDetailedItem(itemObj)
     return "Utilities", ESP_COLORS.Utilities
 end
 
--- Ánh xạ chuẩn sang 7 mục của Auto Loot (Food, Weapons, Medical, Scraps, Batteries, Blueprints, Other)
+-- Ánh xạ chuẩn sang 7 mục của Auto Loot
 local function classifyLootCategory(itemObj)
     if isFuelObject(itemObj) then
         return "Fuels", ESP_COLORS.Fuel
@@ -418,8 +504,8 @@ local function classifyLootCategory(itemObj)
     if espCat == "Food" then return "Food", col end
     if espCat == "Medical" then return "Medical", col end
     if espCat == "Blueprints" then return "Blueprints", col end
-    if espCat == "Gun" or espCat == "Melee" then return "Weapons", col end -- Gồm cả Tear Gas, Grenade, Molotov, Flashbang, Gun, Melee
-    return "Other", col -- Gồm cả Gas Mask, Ammo, Armor, Good/Great Backpack, Turrets, Tools
+    if espCat == "Gun" or espCat == "Melee" then return "Weapons", col end
+    return "Other", col
 end
 
 -- // NHÂN VẬT & BALO //
@@ -1125,7 +1211,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v22  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v23  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1458,7 +1544,7 @@ end
 -- NỘI DUNG TỪNG TAB
 -- ============================================================================
 
--- // TAB 1: AUTO LOOT (ĐÃ LOẠI BỎ FUEL KHỎI DANH SÁCH LOOT) //
+-- // TAB 1: AUTO LOOT & BRING ALL ITEM //
 addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI & LOG DATA - ĐÃ BỎ FUEL)")
 bindConfigToggle(LootPage, "Loot Item (On/Off)", "LootEnabled")
 bindConfigToggle(LootPage, "Loot tất cả item (All Items - Trừ Fuel)", "LootAll")
@@ -1466,7 +1552,13 @@ bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", 
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 150, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.02, 1.0, 0.02, "s")
 
-addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS & PIN CẦN BALO | KHÔNG GỒM FUEL)")
+addSectionHeader(LootPage, "BRING ALL ITEM (TELEPORT TỚI CỤM ITEM & LOOT TRƯỚC KHI GIẬT VỀ)")
+bindConfigToggle(LootPage, "Bring All Item (Bật dịch chuyển qua từng cụm item)", "BringAllItems")
+addStepper(LootPage, "Phạm vi gom cụm (Cluster Radius)", "BringClusterRadius", 12, 80, 4, " st")
+addStepper(LootPage, "Thời gian dừng tại cụm (Dwell Delay)", "BringDwellDelay", 0.05, 0.60, 0.05, "s")
+bindConfigToggle(LootPage, "Tự tắt Bring All sau 1 vòng quét bản đồ", "BringStopAfterPass")
+
+addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS & PIN CẦN BALO | ARMOR/BALO/GAS MASK GIỚI HẠN 10X)")
 local lootCatDefs = {
     { key = "Food",       label = "Đồ ăn (Food, Water, MRE, Beans...)" },
     { key = "Weapons",    label = "Vũ khí (Gun + Melee + Tear Gas / Grenade...)" },
@@ -1474,7 +1566,7 @@ local lootCatDefs = {
     { key = "Scraps",     label = "Phế liệu (Scraps, Screws, Metal, Alien... - Cần Balo)" },
     { key = "Batteries",  label = "Pin (Batteries, Battery Pack, Cells... - Cần Balo)" },
     { key = "Blueprints", label = "Bản vẽ (Blueprints, Landmine, Barbed Wire, Bear Trap)" },
-    { key = "Other",      label = "Khác (Ammo, Gas Mask, Armor [10x], Backpacks [10x], Tools)" },
+    { key = "Other",      label = "Khác (Ammo, Gas Mask [10x], Armor [10x], Backpacks [10x], Tools)" },
 }
 
 for _, info in ipairs(lootCatDefs) do
@@ -1647,6 +1739,7 @@ addButton(MiscPage, "Reset mọi thứ về mặc định", function(btn)
     end
     activeDraftZoneStart = nil
     table.clear(LimitedPickupCount)
+    BlacklistedEquipInstances = setmetatable({}, { __mode = "k" })
     resetMovementDefaults()
     applyFullbright(false)
     applyRemoveFog(false)
@@ -1805,23 +1898,9 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
 end))
 
 -- ============================================================================
--- LOGIC 1: AUTO LOOT (HỖ TRỢ ĐẦY ĐỦ TEAR GAS, GAS MASK, DRAGDETECTOR & ALL ITEMS)
+-- LOGIC 1: AUTO LOOT + FIXED 10X/OWNED LIMIT + BRING ALL ITEM (TELEPORT & LOOT)
 -- ============================================================================
-local function getCandidateNames(obj)
-    local names = { tostring(obj.Name or "") }
-    if obj.Parent and obj.Parent ~= DroppedItemsFolder then
-        table.insert(names, tostring(obj.Parent.Name or ""))
-    end
-    for _, attr in ipairs({ "DisplayName", "ItemName", "Title", "Label" }) do
-        local val = obj:GetAttribute(attr)
-        if typeof(val) == "string" and val ~= "" then
-            table.insert(names, val)
-        end
-    end
-    return names
-end
-
-local function shouldLootObject(obj, part)
+local function shouldLootObject(obj, part, forceAllForBring)
     if not obj or not obj.Parent or not part or not part.Parent then
         return false
     end
@@ -1835,23 +1914,21 @@ local function shouldLootObject(obj, part)
         return false
     end
 
-    local names = getCandidateNames(obj)
-    for _, n in ipairs(names) do
-        if isLimitedItemExhausted(string.lower(n)) then
-            return false
-        end
+    -- Kiểm tra giới hạn 10 lần & kiểm tra đã trang bị/sở hữu cho Armor, Good/Great Backpack, Gas Mask
+    if isLimitedEquipBlocked(obj) then
+        return false
     end
 
     local cat = classifyLootCategory(obj)
     local holdingBackpack = isHoldingBackpack()
-    local bypassBackpackForAll = (cfg.LootAll and cfg.NoBackpackMode)
+    local bypassBackpackForAll = ((cfg.LootAll or forceAllForBring) and cfg.NoBackpackMode)
     local needsBackpack = (cat == "Scraps" or cat == "Batteries")
 
     if needsBackpack and not holdingBackpack and not bypassBackpackForAll then
         return false
     end
 
-    if cfg.LootAll then
+    if cfg.LootAll or forceAllForBring then
         return true
     end
 
@@ -1883,6 +1960,9 @@ local function executePickup(item, part, hrp)
         return
     end
     recentItemAttempt[item] = now
+
+    -- Ghi nhận 1 lần thử cho nhóm trang bị giới hạn (Armor, Good/Great Backpack, Gas Mask)
+    recordLimitedEquipAttempt(item)
 
     local targets = { item }
     if item.Parent and item.Parent ~= DroppedItemsFolder and (item.Parent:IsA("Model") or item.Parent:IsA("Tool")) then
@@ -1919,10 +1999,6 @@ local function executePickup(item, part, hrp)
             pcall(function() fireproximityprompt(prompt) end)
         end
     end
-
-    for _, n in ipairs(getCandidateNames(item)) do
-        recordLimitedItemPickup(string.lower(n))
-    end
 end
 
 local function collectDroppedItems()
@@ -1936,6 +2012,7 @@ local function collectDroppedItems()
     return results
 end
 
+-- Vòng lặp Auto Loot thường
 task.spawn(function()
     while Running do
         if cfg.LootEnabled then
@@ -1948,7 +2025,7 @@ task.spawn(function()
                 for _, item in ipairs(items) do
                     local part = getTargetPart(item)
                     if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
-                        if shouldLootObject(item, part) then
+                        if shouldLootObject(item, part, false) then
                             executePickup(item, part, hrp)
                             batchCount = batchCount + 1
                             if batchCount >= 12 then
@@ -1961,6 +2038,107 @@ task.spawn(function()
             end
         end
         task.wait(math.max(0.02, tonumber(cfg.PickupDelay) or 0.08))
+    end
+end)
+
+-- Vòng lặp Bring All Item (Cách A: Teleport tới từng cụm item và loot trước khi server kéo lùi)
+local function buildBringItemClusters(hrp)
+    local validEntries = {}
+    local items = collectDroppedItems()
+    -- Nếu người dùng chưa bật LootAll hay LootByCategory thì Bring All mặc định áp dụng Loot All an toàn
+    local useFallbackAll = (not cfg.LootAll and not cfg.LootByCategory)
+
+    for _, item in ipairs(items) do
+        local part = getTargetPart(item)
+        if part and part.Parent and shouldLootObject(item, part, useFallbackAll) then
+            table.insert(validEntries, {
+                Item = item,
+                Part = part,
+                Pos = part.Position,
+                Dist = (hrp.Position - part.Position).Magnitude,
+            })
+        end
+    end
+
+    table.sort(validEntries, function(a, b) return a.Dist < b.Dist end)
+
+    local clusterRadius = math.max(8, tonumber(cfg.BringClusterRadius) or 28)
+    local clusters = {}
+
+    for _, entry in ipairs(validEntries) do
+        local placed = false
+        for _, cl in ipairs(clusters) do
+            if (cl.Center - entry.Pos).Magnitude <= clusterRadius then
+                table.insert(cl.Entries, entry)
+                placed = true
+                break
+            end
+        end
+        if not placed then
+            table.insert(clusters, {
+                Center = entry.Pos,
+                Entries = { entry },
+            })
+        end
+    end
+
+    return clusters, useFallbackAll
+end
+
+task.spawn(function()
+    while Running do
+        if cfg.BringAllItems then
+            local _, hrp, hum = getCharacter()
+            DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
+
+            if hrp and hum and hum.Health > 0 and DroppedItemsFolder then
+                local clusters, useFallbackAll = buildBringItemClusters(hrp)
+                local dwellDelay = math.max(0.05, tonumber(cfg.BringDwellDelay) or 0.15)
+                local scanRadius = math.max(cfg.PickupRadius, tonumber(cfg.BringClusterRadius) or 28)
+
+                for _, cl in ipairs(clusters) do
+                    if not Running or not cfg.BringAllItems then break end
+
+                    -- Tìm điểm item còn tồn tại trong cụm
+                    local targetPart = nil
+                    for _, entry in ipairs(cl.Entries) do
+                        if entry.Item and entry.Item.Parent and entry.Part and entry.Part.Parent and shouldLootObject(entry.Item, entry.Part, useFallbackAll) then
+                            targetPart = entry.Part
+                            break
+                        end
+                    end
+
+                    if targetPart and hrp and hrp.Parent then
+                        -- Teleport nhân vật tới vị trí cụm item
+                        pcall(function()
+                            hrp.AssemblyLinearVelocity = Vector3.zero
+                            hrp.CFrame = CFrame.new(targetPart.Position + Vector3.new(0, 2.5, 0))
+                        end)
+
+                        -- Quét nhặt ngay toàn bộ vật phẩm hợp lệ trong vùng vừa nhảy tới trước khi server snapback
+                        local startWait = os.clock()
+                        while (os.clock() - startWait) < dwellDelay do
+                            if not Running or not cfg.BringAllItems then break end
+                            for _, item in ipairs(collectDroppedItems()) do
+                                local p = getTargetPart(item)
+                                if p and p.Parent and (hrp.Position - p.Position).Magnitude <= scanRadius then
+                                    if shouldLootObject(item, p, useFallbackAll) then
+                                        executePickup(item, p, hrp)
+                                    end
+                                end
+                            end
+                            task.wait(0.03)
+                        end
+                    end
+                end
+
+                if cfg.BringStopAfterPass and cfg.BringAllItems then
+                    cfg.BringAllItems = false
+                    refreshAllUI()
+                end
+            end
+        end
+        task.wait(0.15)
     end
 end)
 
@@ -2202,6 +2380,7 @@ end))
 -- // DỌN DẸP //
 local function cleanup()
     Running = false
+    cfg.BringAllItems = false
     if cfg.AutoSave then
         pcall(saveConfigNow)
     end
@@ -2232,4 +2411,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v22] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v23] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
