@@ -1,5 +1,6 @@
 -- ============================================================================
--- SAR_Hub_v19.lua - Galaxy Dark UI + Wiki Auto Loot + Dynamic ESP
+-- SAR_Hub_v20.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel enabled in LootAll)
+--                     + Instant Full-Map ESP (Labels + Distance + Chams + Structures + Player/Mob)
 --                     + Clean Kill Aura + Fixed Speed/BunnyHop + Zone & AutoSave
 -- Game: Survive the Apocalypse (PlaceId: 80541014082159)
 -- ============================================================================
@@ -46,7 +47,7 @@ local DEFAULT_CONFIG = {
         Food = false,
         Weapons = false,
         Medical = false,
-        Fuels = false,      -- Giữ mặc định không auto-loot Fuel để tránh bốc hơi khi lại gần
+        Fuels = false,
         Scraps = false,
         Batteries = false,
         Blueprints = false,
@@ -56,7 +57,7 @@ local DEFAULT_CONFIG = {
 
     -- Mục 2: Kill Aura
     KillAura = false,
-    AutoClick = false,          -- Giữ toggle mô phỏng vung vũ khí an toàn, không click chuột thật
+    AutoClick = false,          -- Mô phỏng vung vũ khí an toàn, không chiếm chuột
     TargetPriority = "Nearest", -- "Nearest" | "LowestHP"
     AutoEquip = false,
     WeaponName = "",
@@ -67,9 +68,29 @@ local DEFAULT_CONFIG = {
     BatchSize = 12,
     BatchInterval = 0.04,
 
-    -- Mục 3: ESP (Chỉ 2 cấu hình: Charm màu nhạt xuyên tường + Phạm vi quét ESP)
+    -- Mục 3: ESP Toàn Diện (Bật 1 lần hiển thị ngay toàn bản đồ)
     ESPEnabled = false,
-    ESPMaxDistance = 450,
+    ESPMaxDistance = 2500,
+    ESPShowLabels = true,
+    ESPShowDistance = true,
+    ESPShowChams = true,
+    ESPShowHealth = true,
+    ESPCategories = {
+        Zombie = false,
+        Player = false,
+        Gun = false,
+        Melee = false,
+        Medical = false,
+        Armor = false,
+        Food = false,
+        Fuel = false,
+        Scrap = false,
+        Batteries = false,
+        Ammo = false,
+        Blueprints = false,
+        Utilities = false,
+        Structures = false,
+    },
 
     -- Mục 4: Player Movement
     SpeedHack = false,
@@ -228,30 +249,47 @@ local function getToggleKeyLabel()
     return "RightShift"
 end
 
--- // PHÂN LOẠI ITEM DỰA THEO WIKI & LOG DATA //
-local CATEGORY_COLORS = {
-    Food       = Color3.fromRGB(165, 245, 130),
-    Weapons    = Color3.fromRGB(255, 135, 135),
-    Medical    = Color3.fromRGB(125, 245, 175),
-    Fuels      = Color3.fromRGB(255, 230, 120),
-    Scraps     = Color3.fromRGB(130, 225, 255),
-    Batteries  = Color3.fromRGB(175, 245, 210),
-    Blueprints = Color3.fromRGB(215, 155, 255),
-    Other      = Color3.fromRGB(210, 220, 245),
+-- // BẢNG MÀU ĐẬM NỔI BẬT CHO AUTO LOOT & ESP //
+local ESP_COLORS = {
+    Zombie     = Color3.fromRGB(255, 65, 75),    -- Đỏ đậm
+    Player     = Color3.fromRGB(56, 189, 248),   -- Xanh nước biển sáng đậm
+    Gun        = Color3.fromRGB(255, 95, 95),    -- Đỏ san hô đậm
+    Melee      = Color3.fromRGB(255, 145, 60),   -- Cam đậm
+    Medical    = Color3.fromRGB(50, 235, 130),   -- Xanh ngọc đậm
+    Armor      = Color3.fromRGB(95, 165, 255),   -- Xanh dương thép
+    Food       = Color3.fromRGB(145, 240, 75),   -- Xanh cốm đậm
+    Fuel       = Color3.fromRGB(255, 210, 45),   -- Vàng rực
+    Scrap      = Color3.fromRGB(75, 210, 255),   -- Xanh lam sáng
+    Batteries  = Color3.fromRGB(85, 250, 195),   -- Mint sáng
+    Ammo       = Color3.fromRGB(255, 175, 75),   -- Vàng cam
+    Blueprints = Color3.fromRGB(195, 110, 255),  -- Tím sáng
+    Utilities  = Color3.fromRGB(220, 230, 255),  -- Trắng xanh sáng
+    Structures = Color3.fromRGB(255, 115, 215),  -- Hồng tím nổi bật
 }
 
-local CATEGORY_KEYWORDS = {
+local LOOT_COLORS = {
+    Food       = ESP_COLORS.Food,
+    Weapons    = ESP_COLORS.Gun,
+    Medical    = ESP_COLORS.Medical,
+    Fuels      = ESP_COLORS.Fuel,
+    Scraps     = ESP_COLORS.Scrap,
+    Batteries  = ESP_COLORS.Batteries,
+    Blueprints = ESP_COLORS.Blueprints,
+    Other      = ESP_COLORS.Utilities,
+}
+
+local KEYWORDS = {
+    Fuel = {
+        "fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
+        "jerrycan", "kerosene", "propane", "butane", "ethanol", "biofuel", "jet fuel"
+    },
     Blueprints = {
         "blueprint", "landmine", "barbed wire", "bear trap"
     },
     Batteries = {
         "battery", "battery pack", "gói pin", "pin", "cell"
     },
-    Fuels = {
-        "fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
-        "jerrycan", "kerosene", "propane", "butane", "ethanol", "biofuel", "jet fuel"
-    },
-    Scraps = {
+    Scrap = {
         "scrap", "scraps", "screws", "screw", "metal", "refined metal", "wood",
         "plank", "log", "stone", "rock", "iron", "steel", "copper", "cloth",
         "fabric", "wire", "tape", "gear", "bolt", "nail", "dumbell", "dumbbell",
@@ -268,21 +306,28 @@ local CATEGORY_KEYWORDS = {
         "food", "bread", "apple", "meat", "steak", "burger", "pizza", "soup",
         "beans", "snack", "ration", "berry", "carrot", "mre", "chips"
     },
-    Weapons = {
+    Armor = {
+        "armor", "light armor", "medium armor", "heavy armor", "helmet", "vest", "kevlar", "riot shield"
+    },
+    Ammo = {
+        "ammo", "pistol ammo", "medium ammo", "long ammo", "shells", "ammo box", "bullet", "arrow"
+    },
+    Gun = {
         "ak", "ak-47", "ar", "m4", "scar", "mp5", "uzi", "mac", "p90", "combat smg",
         "aa-12", "shotgun", "sniper", "awp", "barrett", "hunting rifle", "rifle",
         "pistol", "deagle", "glock", "revolver", "smg", "lmg", "gun", "crossbow",
-        "explosive crossbow", "rpg", "launcher", "grenade", "flashbang", "molotov",
-        "tear gas", "scythe", "bat", "spiked bat", "crowbar", "knife", "machete",
-        "katana", "sword", "axe", "hatchet", "fire axe", "hammer", "sledgehammer",
-        "pipe", "shovel", "dagger", "spear", "melee", "pan", "club", "wrench",
-        "scorchlade", "scorchblade", "stalk", "bloodthirster"
+        "explosive crossbow", "rpg", "launcher"
     },
-    Other = {}
+    Melee = {
+        "grenade", "flashbang", "molotov", "tear gas", "scythe", "bat", "spiked bat",
+        "crowbar", "knife", "machete", "katana", "sword", "axe", "hatchet", "fire axe",
+        "hammer", "sledgehammer", "pipe", "shovel", "dagger", "spear", "melee", "pan",
+        "club", "wrench", "scorchlade", "scorchblade", "stalk", "bloodthirster"
+    }
 }
 
-local function matchCategoryName(lowerName, cat)
-    local list = CATEGORY_KEYWORDS[cat]
+local function matchKeywordList(lowerName, listKey)
+    local list = KEYWORDS[listKey]
     if not list then return false end
     for _, kw in ipairs(list) do
         if string.find(lowerName, kw, 1, true) then
@@ -292,37 +337,59 @@ local function matchCategoryName(lowerName, cat)
     return false
 end
 
-local function classifyItemCategory(itemObj)
-    if not itemObj then return "Other", CATEGORY_COLORS.Other end
+-- Phân loại chi tiết cho ESP (tách Gun, Melee, Armor, Ammo, Utilities)
+local function classifyDetailedItem(itemObj)
+    if not itemObj then return "Utilities", ESP_COLORS.Utilities end
     local lowerName = string.lower(tostring(itemObj.Name or ""))
     local itemTypeAttr = string.lower(tostring(itemObj:GetAttribute("ItemType") or ""))
     local toolTypeAttr = string.lower(tostring(itemObj:GetAttribute("ToolType") or ""))
 
-    -- Fuel kiểm tra trước để tránh nhầm lẫn
-    if itemTypeAttr == "fuel" or matchCategoryName(lowerName, "Fuels") then
-        return "Fuels", CATEGORY_COLORS.Fuels
+    if itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel") then
+        return "Fuel", ESP_COLORS.Fuel
     end
-    if toolTypeAttr == "blueprint" or matchCategoryName(lowerName, "Blueprints") then
-        return "Blueprints", CATEGORY_COLORS.Blueprints
+    if toolTypeAttr == "blueprint" or matchKeywordList(lowerName, "Blueprints") then
+        return "Blueprints", ESP_COLORS.Blueprints
     end
-    if matchCategoryName(lowerName, "Batteries") then
-        return "Batteries", CATEGORY_COLORS.Batteries
+    if matchKeywordList(lowerName, "Batteries") then
+        return "Batteries", ESP_COLORS.Batteries
     end
-    if itemTypeAttr == "resource" or matchCategoryName(lowerName, "Scraps") then
-        return "Scraps", CATEGORY_COLORS.Scraps
+    if itemTypeAttr == "resource" or matchKeywordList(lowerName, "Scrap") then
+        return "Scrap", ESP_COLORS.Scrap
     end
-    if toolTypeAttr == "medical" or matchCategoryName(lowerName, "Medical") then
-        return "Medical", CATEGORY_COLORS.Medical
+    if toolTypeAttr == "medical" or matchKeywordList(lowerName, "Medical") then
+        return "Medical", ESP_COLORS.Medical
     end
-    if itemTypeAttr == "food" or matchCategoryName(lowerName, "Food") then
-        return "Food", CATEGORY_COLORS.Food
+    if itemTypeAttr == "food" or matchKeywordList(lowerName, "Food") then
+        return "Food", ESP_COLORS.Food
     end
-    if toolTypeAttr == "gun" or toolTypeAttr == "melee" or toolTypeAttr == "throwable" or matchCategoryName(lowerName, "Weapons") then
-        return "Weapons", CATEGORY_COLORS.Weapons
+    if itemTypeAttr == "armor" or matchKeywordList(lowerName, "Armor") then
+        return "Armor", ESP_COLORS.Armor
+    end
+    if itemTypeAttr == "ammo" or matchKeywordList(lowerName, "Ammo") then
+        return "Ammo", ESP_COLORS.Ammo
+    end
+    if toolTypeAttr == "gun" or matchKeywordList(lowerName, "Gun") then
+        return "Gun", ESP_COLORS.Gun
+    end
+    if toolTypeAttr == "melee" or toolTypeAttr == "throwable" or matchKeywordList(lowerName, "Melee") then
+        return "Melee", ESP_COLORS.Melee
     end
 
-    -- Ammo, Armor, Good/Great Backpack, Gas Mask, CarAttachment, Tools -> Other
-    return "Other", CATEGORY_COLORS.Other
+    -- Good/Great Backpack, Gas Mask, CarAttachment, Upgrade Hammer...
+    return "Utilities", ESP_COLORS.Utilities
+end
+
+-- Ánh xạ sang nhóm Auto Loot
+local function classifyLootCategory(itemObj)
+    local espCat, col = classifyDetailedItem(itemObj)
+    if espCat == "Fuel" then return "Fuels", col end
+    if espCat == "Scrap" then return "Scraps", col end
+    if espCat == "Batteries" then return "Batteries", col end
+    if espCat == "Food" then return "Food", col end
+    if espCat == "Medical" then return "Medical", col end
+    if espCat == "Blueprints" then return "Blueprints", col end
+    if espCat == "Gun" or espCat == "Melee" then return "Weapons", col end
+    return "Other", col
 end
 
 -- // NHÂN VẬT & BALO //
@@ -576,18 +643,31 @@ end)
 local DroppedItemsFolder = workspace:FindFirstChild("DroppedItems")
 local CharactersFolder = workspace:FindFirstChild("Characters")
 
--- // ESP CHARM XUYÊN TƯỜNG (TÁCH NGÂN SÁCH ITEM & MOB/SURVIVOR + ĐỒNG BỘ SPAWN ĐỘNG) //
-local ZOMBIE_LIGHT_RED  = Color3.fromRGB(255, 130, 140)
-local SURVIVOR_LIGHT_BLUE = Color3.fromRGB(130, 215, 255)
+-- // HỖ TRỢ LẤY PART TRUNG TÂM //
+local function getTargetPart(obj)
+    if not obj then return nil end
+    if obj:IsA("BasePart") then return obj end
+    if obj:IsA("Model") or obj:IsA("Tool") then
+        local hrp = obj:FindFirstChild("HumanoidRootPart")
+        if hrp and hrp:IsA("BasePart") then return hrp end
+        local head = obj:FindFirstChild("Head")
+        if head and head:IsA("BasePart") then return head end
+        local mainPart = obj:FindFirstChild("MainPart")
+        if mainPart and mainPart:IsA("BasePart") then return mainPart end
+        if obj.PrimaryPart then return obj.PrimaryPart end
+        local handle = obj:FindFirstChild("Handle") or obj:FindFirstChild("FakeHandle")
+        if handle and handle:IsA("BasePart") then return handle end
+        return obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
 
-local MobHighlightMap = {}
-local ItemHighlightMap = {}
-local DynamicMobQueue = {}
-local DynamicItemQueue = {}
-
-local function isSurvivorModel(obj)
+local function isPlayerOrSurvivor(obj)
     if not obj or not obj:IsA("Model") or obj == LocalPlayer.Character then return false end
     if Players:GetPlayerFromCharacter(obj) ~= nil then
+        return true
+    end
+    if obj:GetAttribute("Player") == true then
         return true
     end
     local lower = string.lower(obj.Name)
@@ -602,53 +682,330 @@ end
 
 local function isZombieModel(obj)
     if not obj or not obj:IsA("Model") or obj == LocalPlayer.Character then return false end
-    if isSurvivorModel(obj) then return false end
+    if isPlayerOrSurvivor(obj) then return false end
     local hum = obj:FindFirstChildOfClass("Humanoid")
     local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
     if not hum or hum.Health <= 0 or not root then return false end
     return true, hum, root
 end
 
-local function setHighlightState(model, hl, enabled, fillColor)
-    if not hl or not hl.Parent then return end
-    if enabled then
-        hl.Adornee = model
-        hl.FillColor = fillColor
-        hl.OutlineColor = fillColor
-        hl.FillTransparency = 0.55
-        hl.OutlineTransparency = 0.15
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Enabled = true
-    else
-        hl.Enabled = false
+-- ============================================================================
+-- HỆ THỐNG ESP TOÀN BẢN ĐỒ (INSTANT BILLBOARD + HIGHLIGHT + STRUCTURES + PLAYER)
+-- ============================================================================
+local ESPHolderFolder = Instance.new("Folder")
+ESPHolderFolder.Name = "SAR_ESP_System"
+ESPHolderFolder.Parent = workspace
+
+-- Bảng lưu trữ bản ghi ESP: [Instance] = { Target = obj, Adornee = part, Category = string, Color = Color3, Billboard = bb, TitleLbl = lbl, Highlight = hl, Kind = "Item"|"Mob"|"Structure" }
+local ESPRegistry = {}
+
+local function destroyESPEntry(obj)
+    local rec = ESPRegistry[obj]
+    if not rec then return end
+    if rec.Billboard and rec.Billboard.Parent then
+        pcall(function() rec.Billboard:Destroy() end)
+    end
+    if rec.Highlight and rec.Highlight.Parent then
+        pcall(function() rec.Highlight:Destroy() end)
+    end
+    ESPRegistry[obj] = nil
+end
+
+local function clearAllESP()
+    for obj in pairs(ESPRegistry) do
+        destroyESPEntry(obj)
     end
 end
 
-local function clearAllHighlights()
-    for _, hl in pairs(MobHighlightMap) do
-        if hl and hl.Parent then pcall(function() hl:Destroy() end) end
-    end
-    table.clear(MobHighlightMap)
+local function createBillboardForObject(adorneePart, color, displayText)
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "SAR_ESP_Tag"
+    bb.Adornee = adorneePart
+    bb.Size = UDim2.new(0, 220, 0, 38)
+    bb.StudsOffset = Vector3.new(0, 2.2, 0)
+    bb.AlwaysOnTop = true
+    bb.LightInfluence = 0
+    bb.MaxDistance = cfg.ESPMaxDistance or 2500
+    bb.Enabled = true
+    bb.Parent = ESPHolderFolder
 
-    for _, hl in pairs(ItemHighlightMap) do
-        if hl and hl.Parent then pcall(function() hl:Destroy() end) end
-    end
-    table.clear(ItemHighlightMap)
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "InfoLabel"
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = displayText
+    lbl.TextColor3 = color
+    lbl.TextStrokeColor3 = Color3.fromRGB(5, 8, 18)
+    lbl.TextStrokeTransparency = 0.15
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 13
+    lbl.Parent = bb
+
+    return bb, lbl
 end
 
-local function getItemPart(obj)
-    if not obj then return nil end
-    if obj:IsA("BasePart") then return obj end
-    if obj:IsA("Model") or obj:IsA("Tool") then
-        local mainPart = obj:FindFirstChild("MainPart")
-        if mainPart and mainPart:IsA("BasePart") then return mainPart end
-        if obj.PrimaryPart then return obj.PrimaryPart end
-        local handle = obj:FindFirstChild("Handle") or obj:FindFirstChild("FakeHandle")
-        if handle and handle:IsA("BasePart") then return handle end
-        return obj:FindFirstChildWhichIsA("BasePart")
+local function registerESPTarget(obj, kind, category, color, displayName)
+    if not obj or not obj.Parent or obj == LocalPlayer.Character then return end
+    if ESPRegistry[obj] then
+        ESPRegistry[obj].Category = category
+        ESPRegistry[obj].Color = color
+        ESPRegistry[obj].DisplayName = displayName
+        return
     end
-    return nil
+
+    local part = getTargetPart(obj)
+    if not part then return end
+
+    local bb, lbl = createBillboardForObject(part, color, displayName)
+    ESPRegistry[obj] = {
+        Target = obj,
+        Adornee = part,
+        Kind = kind,
+        Category = category,
+        Color = color,
+        DisplayName = displayName,
+        Billboard = bb,
+        TitleLbl = lbl,
+        Highlight = nil,
+    }
 end
+
+local function scanAndRegisterStructure(inst)
+    if not inst or not inst.Parent then return end
+    if inst:IsDescendantOf(ESPHolderFolder) or inst:IsDescendantOf(ZoneVisualsFolder) then return end
+    if DroppedItemsFolder and inst:IsDescendantOf(DroppedItemsFolder) then return end
+    if CharactersFolder and inst:IsDescendantOf(CharactersFolder) then return end
+
+    if inst:IsA("Model") then
+        local lower = string.lower(inst.Name)
+        local isCrate = inst:GetAttribute("Crate") == true or string.find(lower, "crate", 1, true) or string.find(lower, "airdrop", 1, true) or string.find(lower, "supply", 1, true) or string.find(lower, "dropped bag", 1, true)
+        local isStructure = isCrate
+            or string.find(lower, "generator", 1, true)
+            or string.find(lower, "turret", 1, true)
+            or string.find(lower, "workbench", 1, true)
+            or string.find(lower, "shredder", 1, true)
+            or string.find(lower, "recycler", 1, true)
+            or string.find(lower, "gas pump", 1, true)
+            or string.find(lower, "fuel pump", 1, true)
+
+        if isStructure then
+            local label = inst.Name
+            if inst:GetAttribute("Crate") == true then
+                local rarity = inst:GetAttribute("Rarity")
+                label = "Crate" .. (rarity and (" [" .. tostring(rarity) .. "]") or "")
+            end
+            registerESPTarget(inst, "Structure", "Structures", ESP_COLORS.Structures, label)
+        end
+    end
+end
+
+local function registerAllExistingWorldEntities()
+    DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
+    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
+
+    -- 1. Toàn bộ vật phẩm trong DroppedItems
+    if DroppedItemsFolder then
+        for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
+            local cat, col = classifyDetailedItem(item)
+            registerESPTarget(item, "Item", cat, col, item.Name)
+        end
+    end
+
+    -- 2. Toàn bộ Zombie & Player / Survivors
+    local charContainer = CharactersFolder or workspace
+    for _, model in ipairs(charContainer:GetChildren()) do
+        if model:IsA("Model") and model ~= LocalPlayer.Character then
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                if isPlayerOrSurvivor(model) then
+                    registerESPTarget(model, "Mob", "Player", ESP_COLORS.Player, model.Name)
+                else
+                    registerESPTarget(model, "Mob", "Zombie", ESP_COLORS.Zombie, model.Name)
+                end
+            end
+        end
+    end
+
+    -- 3. Rương (Crates), Thính, Dropped Bag & Structures trên Map
+    local mapFolder = workspace:FindFirstChild("Map")
+    if mapFolder then
+        local crates = mapFolder:FindFirstChild("Crates")
+        if crates then
+            for _, cr in ipairs(crates:GetChildren()) do
+                scanAndRegisterStructure(cr)
+            end
+        end
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            if desc:IsA("Model") then
+                scanAndRegisterStructure(desc)
+            end
+        end
+    end
+    for _, topObj in ipairs(workspace:GetChildren()) do
+        if topObj:IsA("Model") and topObj ~= LocalPlayer.Character then
+            scanAndRegisterStructure(topObj)
+        end
+    end
+end
+
+local MAX_ACTIVE_HIGHLIGHTS = 30
+
+local function updateESPVisuals()
+    if not cfg.ESPEnabled then
+        for _, rec in pairs(ESPRegistry) do
+            if rec.Billboard then rec.Billboard.Enabled = false end
+            if rec.Highlight then rec.Highlight.Enabled = false end
+        end
+        return
+    end
+
+    local _, myHRP = getCharacter()
+    local maxDist = math.max(50, tonumber(cfg.ESPMaxDistance) or 2500)
+    local highlightList = {}
+
+    for obj, rec in pairs(ESPRegistry) do
+        if not obj or not obj.Parent or not rec.Adornee or not rec.Adornee.Parent then
+            destroyESPEntry(obj)
+        else
+            local catEnabled = (cfg.ESPCategories[rec.Category] == true)
+            if not catEnabled then
+                if rec.Billboard then rec.Billboard.Enabled = false end
+                if rec.Highlight then rec.Highlight.Enabled = false end
+            else
+                -- Kiểm tra máu nếu là Mob/Player
+                local hum = nil
+                if rec.Kind == "Mob" then
+                    hum = obj:FindFirstChildOfClass("Humanoid")
+                    if not hum or hum.Health <= 0 then
+                        destroyESPEntry(obj)
+                        continue
+                    end
+                end
+
+                local dist = myHRP and (myHRP.Position - rec.Adornee.Position).Magnitude or 0
+                if dist > maxDist then
+                    if rec.Billboard then rec.Billboard.Enabled = false end
+                    if rec.Highlight then rec.Highlight.Enabled = false end
+                else
+                    -- Cập nhật BillboardGui (Tên + Khoảng cách + Máu)
+                    if rec.Billboard then
+                        rec.Billboard.MaxDistance = maxDist
+                        local showAnyText = cfg.ESPShowLabels or cfg.ESPShowDistance or (rec.Kind == "Mob" and cfg.ESPShowHealth)
+                        rec.Billboard.Enabled = showAnyText
+
+                        if showAnyText and rec.TitleLbl then
+                            rec.TitleLbl.TextColor3 = rec.Color
+                            local parts = {}
+                            if cfg.ESPShowLabels then
+                                table.insert(parts, rec.DisplayName)
+                            end
+                            if cfg.ESPShowDistance then
+                                table.insert(parts, string.format("[%dm]", math.floor(dist + 0.5)))
+                            end
+                            local line1 = table.concat(parts, " ")
+                            if rec.Kind == "Mob" and cfg.ESPShowHealth and hum then
+                                local hpStr = string.format("HP: %d/%d", math.floor(hum.Health + 0.5), math.floor(hum.MaxHealth + 0.5))
+                                rec.TitleLbl.Text = (line1 ~= "" and (line1 .. "\n" .. hpStr) or hpStr)
+                            else
+                                rec.TitleLbl.Text = line1
+                            end
+                        end
+                    end
+
+                    if cfg.ESPShowChams then
+                        table.insert(highlightList, { Rec = rec, Dist = dist })
+                    elseif rec.Highlight then
+                        rec.Highlight.Enabled = false
+                    end
+                end
+            end
+        end
+    end
+
+    -- Gắn Highlight (Charm đậm xuyên tường) cho tối đa 30 mục gần nhất trong các danh mục đang bật
+    if cfg.ESPShowChams then
+        table.sort(highlightList, function(a, b) return a.Dist < b.Dist end)
+        for idx, item in ipairs(highlightList) do
+            local rec = item.Rec
+            if idx <= MAX_ACTIVE_HIGHLIGHTS then
+                if not rec.Highlight or not rec.Highlight.Parent then
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "SAR_ESP_Charm"
+                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    hl.Parent = ESPHolderFolder
+                    rec.Highlight = hl
+                end
+                rec.Highlight.Adornee = rec.Target
+                rec.Highlight.FillColor = rec.Color
+                rec.Highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                rec.Highlight.FillTransparency = 0.35
+                rec.Highlight.OutlineTransparency = 0.05
+                rec.Highlight.Enabled = true
+            elseif rec.Highlight then
+                rec.Highlight.Enabled = false
+            end
+        end
+    end
+end
+
+-- Lắng nghe tức thì các thực thể mới spawn trên toàn Workspace
+local function hookInstantESPListeners()
+    DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
+    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
+
+    if DroppedItemsFolder then
+        table.insert(Connections, DroppedItemsFolder.ChildAdded:Connect(function(child)
+            if not Running then return end
+            task.defer(function()
+                if Running and child and child.Parent then
+                    local cat, col = classifyDetailedItem(child)
+                    registerESPTarget(child, "Item", cat, col, child.Name)
+                    if cfg.ESPEnabled then pcall(updateESPVisuals) end
+                end
+            end)
+        end))
+        table.insert(Connections, DroppedItemsFolder.ChildRemoved:Connect(function(child)
+            destroyESPEntry(child)
+        end))
+    end
+
+    if CharactersFolder then
+        table.insert(Connections, CharactersFolder.ChildAdded:Connect(function(child)
+            if not Running then return end
+            task.defer(function()
+                if Running and child and child.Parent and child:IsA("Model") and child ~= LocalPlayer.Character then
+                    local hum = child:WaitForChild("Humanoid", 3)
+                    if Running and child.Parent and hum and hum.Health > 0 then
+                        if isPlayerOrSurvivor(child) then
+                            registerESPTarget(child, "Mob", "Player", ESP_COLORS.Player, child.Name)
+                        else
+                            registerESPTarget(child, "Mob", "Zombie", ESP_COLORS.Zombie, child.Name)
+                        end
+                        if cfg.ESPEnabled then pcall(updateESPVisuals) end
+                    end
+                end
+            end)
+        end))
+        table.insert(Connections, CharactersFolder.ChildRemoved:Connect(function(child)
+            destroyESPEntry(child)
+        end))
+    end
+
+    table.insert(Connections, workspace.ChildAdded:Connect(function(child)
+        if not Running then return end
+        task.defer(function()
+            if Running and child and child.Parent then
+                scanAndRegisterStructure(child)
+            end
+        end)
+    end))
+    table.insert(Connections, workspace.ChildRemoved:Connect(function(child)
+        destroyESPEntry(child)
+    end))
+end
+
+registerAllExistingWorldEntities()
+hookInstantESPListeners()
 
 -- // MOVEMENT (FIX SPEED HACK KHÔNG KHÓA SPRINT/BUFF + AUTO BUNNY NHẢY ĐỀU NHƯ GIỮ SPACE) //
 local savedCanCollide = {}
@@ -674,7 +1031,6 @@ local function restoreNoClip()
 end
 
 local function releaseSpeedOverride()
-    -- Không ép cứng WalkSpeed về một số cố định để Sprint / Buff của game hoạt động bình thường
     speedWasActive = false
 end
 
@@ -694,7 +1050,7 @@ table.insert(Connections, UserInputService.JumpRequest:Connect(function()
 end))
 
 -- ============================================================================
--- GIAO DIỆN GALAXY DARK (560 x 520, NÚT & CHỮ SÁNG MÀU BLUE)
+-- GIAO DIỆN GALAXY DARK (580 x 540, NÚT & CHỮ SÁNG MÀU BLUE)
 -- ============================================================================
 local guiParent = (typeof(gethui) == "function" and gethui()) or CoreGui
 local okParent = pcall(function()
@@ -714,8 +1070,8 @@ ScreenGui.Parent = guiParent
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "GalaxyMain"
-MainFrame.Size = UDim2.new(0, 560, 0, 520)
-MainFrame.Position = UDim2.new(0, 24, 0.5, -260)
+MainFrame.Size = UDim2.new(0, 580, 0, 540)
+MainFrame.Position = UDim2.new(0, 24, 0.5, -270)
 MainFrame.BackgroundColor3 = Color3.fromRGB(9, 12, 28)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
@@ -747,7 +1103,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v19  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v20  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -894,7 +1250,7 @@ MinBtn.MouseButton1Click:Connect(function()
     for k, item in pairs(tabMap) do
         item.Page.Visible = (not minimized) and (k == activeTab)
     end
-    MainFrame.Size = minimized and UDim2.new(0, 560, 0, 44) or UDim2.new(0, 560, 0, 520)
+    MainFrame.Size = minimized and UDim2.new(0, 580, 0, 44) or UDim2.new(0, 580, 0, 540)
     MinBtn.Text = minimized and "+" or "-"
 end)
 
@@ -987,7 +1343,7 @@ local function bindConfigToggle(parent, label, configKey, onChanged, colorBadge)
     end, colorBadge)
 end
 
-local function addStepper(parent, label, configKey, minVal, maxVal, step, suffix)
+local function addStepper(parent, label, configKey, minVal, maxVal, step, suffix, onChanged)
     local row = Instance.new("Frame")
     row.Size = UDim2.new(1, -8, 0, 36)
     row.BackgroundColor3 = Color3.fromRGB(14, 24, 52)
@@ -1051,11 +1407,13 @@ local function addStepper(parent, label, configKey, minVal, maxVal, step, suffix
     minus.MouseButton1Click:Connect(function()
         cfg[configKey] = math.max(minVal, math.floor((cfg[configKey] - step) * 100 + 0.5) / 100)
         refresh()
+        if onChanged then onChanged(cfg[configKey]) end
         requestAutoSave()
     end)
     plus.MouseButton1Click:Connect(function()
         cfg[configKey] = math.min(maxVal, math.floor((cfg[configKey] + step) * 100 + 0.5) / 100)
         refresh()
+        if onChanged then onChanged(cfg[configKey]) end
         requestAutoSave()
     end)
 end
@@ -1081,17 +1439,17 @@ end
 -- // TAB 1: AUTO LOOT //
 addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI & LOG DATA)")
 bindConfigToggle(LootPage, "Loot Item (On/Off)", "LootEnabled")
-bindConfigToggle(LootPage, "Loot tất cả item (All Items)", "LootAll")
+bindConfigToggle(LootPage, "Loot tất cả item (Bao gồm cả Fuel)", "LootAll")
 bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", "LootByCategory")
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 120, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.05, 1.0, 0.05, "s")
 
-addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (FUEL TẮT ĐỂ LOOT TAY | SCRAPS & PIN CẦN BALO)")
+addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (FUELS / SCRAPS / PIN CẦN BALO)")
 local lootCatDefs = {
     { key = "Food",       label = "Đồ ăn (Food)" },
     { key = "Weapons",    label = "Vũ khí (Gun + Melee + Throwable)" },
     { key = "Medical",    label = "Máu (Medkit + Compounds)" },
-    { key = "Fuels",      label = "Xăng (Fuels - Khóa an toàn tránh bốc hơi)" },
+    { key = "Fuels",      label = "Xăng (Fuels - Cần cầm Backpack trừ Mode Loot All)" },
     { key = "Scraps",     label = "Phế liệu (Scraps - Cần cầm Backpack)" },
     { key = "Batteries",  label = "Pin (Batteries / Battery Pack - Cần cầm Backpack)" },
     { key = "Blueprints", label = "Bản vẽ (Blueprints & Structures)" },
@@ -1105,7 +1463,7 @@ for _, info in ipairs(lootCatDefs) do
         info.label,
         function() return cfg.LootCategories[cKey] end,
         function(v) cfg.LootCategories[cKey] = v end,
-        CATEGORY_COLORS[cKey]
+        LOOT_COLORS[cKey]
     )
 end
 
@@ -1131,12 +1489,88 @@ table.insert(UIRefreshers, function()
     priorityBtn.Text = "Ưu tiên: " .. cfg.TargetPriority
 end)
 
--- // TAB 3: ESP //
-addSectionHeader(ESPPage, "ESP CHARM XUYÊN TƯỜNG (TÁCH NGÂN SÁCH & CẬP NHẬT LIÊN TỤC)")
-bindConfigToggle(ESPPage, "1. Charm màu nhạt (Zombie / Survivors / Item theo loại)", "ESPEnabled", function(state)
-    if not state then clearAllHighlights() end
+-- // TAB 3: ESP TOÀN DIỆN (NHÃN TÊN + KHOẢNG CÁCH + MÁU + CHARM ĐẬM + TỪNG MỤC) //
+addSectionHeader(ESPPage, "1. CÀI ĐẶT CHUNG ESP (HIỂN THỊ TỨC THÌ TOÀN BẢN ĐỒ)")
+bindConfigToggle(ESPPage, "Bật ESP Master (On/Off)", "ESPEnabled", function()
+    pcall(updateESPVisuals)
 end)
-addStepper(ESPPage, "2. Phạm vi quét ESP", "ESPMaxDistance", 50, 1500, 50, " st")
+addStepper(ESPPage, "Phạm vi quét ESP (Max Distance)", "ESPMaxDistance", 100, 5000, 100, " st", function()
+    pcall(updateESPVisuals)
+end)
+bindConfigToggle(ESPPage, "Hiển thị Tên mục tiêu (Show Labels)", "ESPShowLabels", function()
+    pcall(updateESPVisuals)
+end)
+bindConfigToggle(ESPPage, "Hiển thị Khoảng cách (Show Distance)", "ESPShowDistance", function()
+    pcall(updateESPVisuals)
+end)
+bindConfigToggle(ESPPage, "Hiển thị Thanh/Số Máu Mob & Player (Show Health)", "ESPShowHealth", function()
+    pcall(updateESPVisuals)
+end)
+bindConfigToggle(ESPPage, "Charm màu đậm xuyên tường (Highlight Chams)", "ESPShowChams", function()
+    pcall(updateESPVisuals)
+end)
+
+addButton(ESPPage, "Bật / Tắt nhanh toàn bộ danh mục ESP bên dưới", function()
+    local anyOff = false
+    for _, v in pairs(cfg.ESPCategories) do
+        if not v then anyOff = true break end
+    end
+    for k in pairs(cfg.ESPCategories) do
+        cfg.ESPCategories[k] = anyOff
+    end
+    refreshAllUI()
+    pcall(updateESPVisuals)
+    requestAutoSave()
+end)
+
+addSectionHeader(ESPPage, "2. THỰC THỂ SỐNG (ZOMBIE & PLAYER / SURVIVORS)")
+local espEntityDefs = {
+    { key = "Zombie", label = "Zombie / Mob ESP (Đỏ đậm)" },
+    { key = "Player", label = "Player / Survivors ESP (Xanh nước biển đậm)" },
+}
+for _, info in ipairs(espEntityDefs) do
+    local k = info.key
+    addToggle(
+        ESPPage,
+        info.label,
+        function() return cfg.ESPCategories[k] end,
+        function(v)
+            cfg.ESPCategories[k] = v
+            pcall(updateESPVisuals)
+        end,
+        ESP_COLORS[k]
+    )
+end
+
+addSectionHeader(ESPPage, "3. VẬT PHẨM & CÔNG TRÌNH (ITEM & STRUCTURES ESP)")
+local espItemDefs = {
+    { key = "Fuel",       label = "Fuel ESP (Xăng / Refined Fuel)" },
+    { key = "Gun",        label = "Gun ESP (Súng)" },
+    { key = "Melee",      label = "Melee & Throwable ESP (Cận chiến & Lựu đạn)" },
+    { key = "Medical",    label = "Medical ESP (Medkit, Bandage, Compounds)" },
+    { key = "Armor",      label = "Armor ESP (Giáp Light / Medium / Heavy)" },
+    { key = "Food",       label = "Food ESP (Đồ ăn & Nước uống)" },
+    { key = "Scrap",      label = "Scrap ESP (Phế liệu & Tài nguyên)" },
+    { key = "Batteries",  label = "Batteries ESP (Pin & Battery Pack)" },
+    { key = "Ammo",       label = "Ammo ESP (Đạn các loại & Ammo Box)" },
+    { key = "Blueprints", label = "Blueprints ESP (Bản vẽ & Bẫy/Công trình)" },
+    { key = "Utilities",  label = "Utilities ESP (Backpack, Gas Mask, Phụ kiện xe)" },
+    { key = "Structures", label = "Structures ESP (Rương Crates, Thính, Túi đồ chết)" },
+}
+
+for _, info in ipairs(espItemDefs) do
+    local k = info.key
+    addToggle(
+        ESPPage,
+        info.label,
+        function() return cfg.ESPCategories[k] end,
+        function(v)
+            cfg.ESPCategories[k] = v
+            pcall(updateESPVisuals)
+        end,
+        ESP_COLORS[k]
+    )
+end
 
 -- // TAB 4: PLAYER //
 addSectionHeader(PlayerPage, "PLAYER MOVEMENT")
@@ -1195,7 +1629,7 @@ addButton(MiscPage, "Reset mọi thứ về mặc định", function(btn)
     resetMovementDefaults()
     applyFullbright(false)
     applyRemoveFog(false)
-    clearAllHighlights()
+    pcall(updateESPVisuals)
     clearZoneVisualParts()
     refreshAllUI()
     saveConfigNow()
@@ -1350,7 +1784,7 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
 end))
 
 -- ============================================================================
--- LOGIC 1: AUTO LOOT (GIỮ AN TOÀN CHO FUEL, GIỚI HẠN 10X, BALO, ZONE)
+-- LOGIC 1: AUTO LOOT (MỞ LẠI FUEL Ở LOOT ALL + GIỚI HẠN 10X + BALO + ZONE)
 -- ============================================================================
 local function getCandidateNames(obj)
     local names = { tostring(obj.Name or "") }
@@ -1382,17 +1816,12 @@ local function shouldLootObject(obj, part)
         end
     end
 
-    local cat = classifyItemCategory(obj)
-
-    -- Không tự nhặt Fuels để tránh hiện tượng biến mất/bốc hơi khi lại gần
-    if cat == "Fuels" then
-        return false
-    end
-
+    local cat = classifyLootCategory(obj)
     local holdingBackpack = isHoldingBackpack()
     local bypassBackpackForAll = (cfg.LootAll and cfg.NoBackpackMode)
-    local needsBackpack = (cat == "Scraps" or cat == "Batteries")
 
+    -- Yêu cầu cầm Backpack cho Scraps / Batteries / Fuels (trừ khi bật NoBackpackMode khi LootAll)
+    local needsBackpack = (cat == "Scraps" or cat == "Batteries" or cat == "Fuels")
     if needsBackpack and not holdingBackpack and not bypassBackpackForAll then
         return false
     end
@@ -1474,7 +1903,7 @@ task.spawn(function()
 
             if hrp and DroppedItemsFolder then
                 for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
-                    local part = getItemPart(item)
+                    local part = getTargetPart(item)
                     if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
                         if shouldLootObject(item, part) then
                             executePickup(item, part, hrp)
@@ -1546,8 +1975,6 @@ local function getMobsInRange(hrp, maxRange)
     return mobs
 end
 
-local IsActivelyHittingWithWeapon = false
-
 local function simulateWeaponSwingVisual(tool)
     if not tool or not tool:IsA("Tool") then return end
     local swingEv = tool:FindFirstChild("SwingEvent")
@@ -1568,7 +1995,6 @@ task.spawn(function()
                     local tool = getMeleeWeapon(char, hum)
 
                     if tool then
-                        IsActivelyHittingWithWeapon = true
                         local swingRemote = tool:FindFirstChild("Swing")
                         local hitRemote = tool:FindFirstChild("HitTargets")
 
@@ -1617,230 +2043,29 @@ task.spawn(function()
 
                         task.wait(cfg.SwingDelay)
                     else
-                        IsActivelyHittingWithWeapon = false
                         task.wait(0.2)
                     end
                 else
-                    IsActivelyHittingWithWeapon = false
                     task.wait(0.05)
                 end
             else
-                IsActivelyHittingWithWeapon = false
                 task.wait(0.3)
             end
         else
-            IsActivelyHittingWithWeapon = false
             task.wait(0.2)
         end
     end
 end)
 
 -- ============================================================================
--- LOGIC 3, 4 & 5: ESP TÁCH NGÂN SÁCH + ĐỒNG BỘ SPAWN ĐỘNG + MOVEMENT + ZONE
+-- LOGIC 3, 4 & 5: VÒNG LẶP CẬP NHẬT ESP KHOẢNG CÁCH + MOVEMENT + ZONE
 -- ============================================================================
-local MAX_MOB_HIGHLIGHTS  = 16
-local MAX_ITEM_HIGHLIGHTS = 20
-
-local ESPHolderFolder = Instance.new("Folder")
-ESPHolderFolder.Name = "SAR_ESP_Highlights"
-ESPHolderFolder.Parent = workspace
-
-local function ensureHighlight(map, keyObj, name)
-    local hl = map[keyObj]
-    if not hl or not hl.Parent then
-        hl = Instance.new("Highlight")
-        hl.Name = name
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Parent = ESPHolderFolder
-        map[keyObj] = hl
-    end
-    return hl
-end
-
-local function applyCharmToSingleMob(obj, myHRP, maxRange)
-    if not cfg.ESPEnabled or not obj or not obj.Parent or not obj:IsA("Model") or obj == LocalPlayer.Character then
-        return
-    end
-    local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
-    local hum = obj:FindFirstChildOfClass("Humanoid")
-    if not root or not hum or hum.Health <= 0 then return end
-    local dist = myHRP and (myHRP.Position - root.Position).Magnitude or 0
-    if dist <= maxRange then
-        local hl = ensureHighlight(MobHighlightMap, obj, "SAR_MobCharm")
-        local col = isSurvivorModel(obj) and SURVIVOR_LIGHT_BLUE or ZOMBIE_LIGHT_RED
-        setHighlightState(obj, hl, true, col)
-    end
-end
-
-local function applyCharmToSingleItem(item, myHRP, maxRange)
-    if not cfg.ESPEnabled or not item or not item.Parent then return end
-    local part = getItemPart(item)
-    if not part or not part.Parent then return end
-    local dist = myHRP and (myHRP.Position - part.Position).Magnitude or 0
-    if dist <= maxRange then
-        local hl = ensureHighlight(ItemHighlightMap, item, "SAR_ItemCharm")
-        local _, catColor = classifyItemCategory(item)
-        setHighlightState(item, hl, true, catColor)
-    end
-end
-
-local function refreshESPContinuous()
-    if not cfg.ESPEnabled then
-        clearAllHighlights()
-        return
-    end
-
-    local _, myHRP = getCharacter()
-    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
-    DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
-
-    local maxRange = math.max(10, tonumber(cfg.ESPMaxDistance) or 450)
-
-    -- Xử lý nhanh các thực thể vừa spawn động (rương, thính, trạm xăng, công trình vỡ, boss, zombie mới)
-    if #DynamicMobQueue > 0 then
-        local qMobs = DynamicMobQueue
-        DynamicMobQueue = {}
-        for _, mObj in ipairs(qMobs) do
-            applyCharmToSingleMob(mObj, myHRP, maxRange)
-        end
-    end
-    if #DynamicItemQueue > 0 then
-        local qItems = DynamicItemQueue
-        DynamicItemQueue = {}
-        for _, iObj in ipairs(qItems) do
-            applyCharmToSingleItem(iObj, myHRP, maxRange)
-        end
-    end
-
-    -- 1. Ngân sách riêng cho Mob / Survivor
-    local seenMobs = {}
-    local mobCandidates = {}
-    local mobContainer = CharactersFolder or workspace
-
-    for _, obj in ipairs(mobContainer:GetChildren()) do
-        if obj:IsA("Model") and obj ~= LocalPlayer.Character then
-            local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
-            local hum = obj:FindFirstChildOfClass("Humanoid")
-            if root and hum and hum.Health > 0 then
-                seenMobs[obj] = true
-                local dist = myHRP and (myHRP.Position - root.Position).Magnitude or 0
-                if dist <= maxRange then
-                    table.insert(mobCandidates, {
-                        Model = obj,
-                        Dist = dist,
-                        Color = isSurvivorModel(obj) and SURVIVOR_LIGHT_BLUE or ZOMBIE_LIGHT_RED,
-                    })
-                else
-                    local hl = MobHighlightMap[obj]
-                    if hl then setHighlightState(obj, hl, false, ZOMBIE_LIGHT_RED) end
-                end
-            end
-        end
-    end
-
-    table.sort(mobCandidates, function(a, b) return a.Dist < b.Dist end)
-    local mobBudget = MAX_MOB_HIGHLIGHTS
-    for _, entry in ipairs(mobCandidates) do
-        local hl = ensureHighlight(MobHighlightMap, entry.Model, "SAR_MobCharm")
-        if mobBudget > 0 then
-            mobBudget = mobBudget - 1
-            setHighlightState(entry.Model, hl, true, entry.Color)
-        else
-            setHighlightState(entry.Model, hl, false, entry.Color)
-        end
-    end
-
-    for m, hl in pairs(MobHighlightMap) do
-        if not seenMobs[m] or not m.Parent then
-            if hl and hl.Parent then pcall(function() hl:Destroy() end) end
-            MobHighlightMap[m] = nil
-        end
-    end
-
-    -- 2. Ngân sách riêng cho Item (không bị Mob chiếm hết slot)
-    local seenItems = {}
-    local itemCandidates = {}
-    if DroppedItemsFolder then
-        for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
-            local part = getItemPart(item)
-            if part and part.Parent then
-                seenItems[item] = true
-                local dist = myHRP and (myHRP.Position - part.Position).Magnitude or 0
-                if dist <= maxRange then
-                    local _, catColor = classifyItemCategory(item)
-                    table.insert(itemCandidates, {
-                        Item = item,
-                        Dist = dist,
-                        Color = catColor,
-                    })
-                else
-                    local hl = ItemHighlightMap[item]
-                    if hl then setHighlightState(item, hl, false, CATEGORY_COLORS.Other) end
-                end
-            end
-        end
-    end
-
-    table.sort(itemCandidates, function(a, b) return a.Dist < b.Dist end)
-    local itemBudget = MAX_ITEM_HIGHLIGHTS
-    for _, entry in ipairs(itemCandidates) do
-        local hl = ensureHighlight(ItemHighlightMap, entry.Item, "SAR_ItemCharm")
-        if itemBudget > 0 then
-            itemBudget = itemBudget - 1
-            setHighlightState(entry.Item, hl, true, entry.Color)
-        else
-            setHighlightState(entry.Item, hl, false, entry.Color)
-        end
-    end
-
-    for it, hl in pairs(ItemHighlightMap) do
-        if not seenItems[it] or not it.Parent then
-            if hl and hl.Parent then pcall(function() hl:Destroy() end) end
-            ItemHighlightMap[it] = nil
-        end
-    end
-end
-
--- Gắn sự kiện ChildAdded / ChildRemoved để bắt ngay vật phẩm & zombie sinh ra động
-local function hookDynamicContainers()
-    DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
-    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
-
-    if DroppedItemsFolder then
-        table.insert(Connections, DroppedItemsFolder.ChildAdded:Connect(function(child)
-            if Running and cfg.ESPEnabled then
-                table.insert(DynamicItemQueue, child)
-            end
-        end))
-        table.insert(Connections, DroppedItemsFolder.ChildRemoved:Connect(function(child)
-            local hl = ItemHighlightMap[child]
-            if hl and hl.Parent then pcall(function() hl:Destroy() end) end
-            ItemHighlightMap[child] = nil
-        end))
-    end
-
-    if CharactersFolder then
-        table.insert(Connections, CharactersFolder.ChildAdded:Connect(function(child)
-            if Running and cfg.ESPEnabled then
-                table.insert(DynamicMobQueue, child)
-            end
-        end))
-        table.insert(Connections, CharactersFolder.ChildRemoved:Connect(function(child)
-            local hl = MobHighlightMap[child]
-            if hl and hl.Parent then pcall(function() hl:Destroy() end) end
-            MobHighlightMap[child] = nil
-        end))
-    end
-end
-
-hookDynamicContainers()
-
 task.spawn(function()
     while Running do
         if cfg.ESPEnabled then
-            pcall(refreshESPContinuous)
+            pcall(updateESPVisuals)
         end
-        task.wait(0.25)
+        task.wait(0.2)
     end
 end)
 
@@ -1854,7 +2079,6 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
     end
 
     if char and hum and hum.Health > 0 then
-        -- Speed Hack: chỉ áp dụng khi bật; khi tắt sẽ không khóa cứng WalkSpeed
         if cfg.SpeedHack then
             speedWasActive = true
             hum.WalkSpeed = cfg.WalkSpeed
@@ -1868,7 +2092,6 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
             end
         end
 
-        -- Auto Bunny: nhảy liên tục đều nhịp tương tự giữ Space khi chạm đất/đang chạy
         if cfg.BunnyHop and hum.MoveDirection.Magnitude > 0.05 then
             local state = hum:GetState()
             if state == Enum.HumanoidStateType.Landed or state == Enum.HumanoidStateType.Running then
@@ -1938,7 +2161,7 @@ local function cleanup()
         resetMovementDefaults()
         applyFullbright(false)
         applyRemoveFog(false)
-        clearAllHighlights()
+        clearAllESP()
         clearZoneVisualParts()
     end)
     for _, conn in ipairs(Connections) do
@@ -1961,4 +2184,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v19] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v20] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
