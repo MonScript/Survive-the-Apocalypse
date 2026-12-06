@@ -1,8 +1,8 @@
 -- ============================================================================
--- SAR_Hub_v26.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- SAR_Hub_v27.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
 --                     + Instant Full-Map ESP + Clean Kill Aura
---                     + Fixed Speed Hack Restore + Pulse Speed (2s Boost / 2.5s Rest) + Zone
+--                     + Linked Speed Hack + Pulse Speed Boost + Zone
 -- Game: Survive the Apocalypse (PlaceId: 80541014082159)
 -- ============================================================================
 
@@ -93,13 +93,13 @@ local DEFAULT_CONFIG = {
         Structures = false,
     },
 
-    -- Mục 4: Player Movement (Speed Hack trả về gốc khi tắt + Pulse Speed theo nhịp)
+    -- Mục 4: Player Movement (Speed Hack liên kết Pulse Speed Boost)
     SpeedHack = false,
-    WalkSpeed = 32,
+    WalkSpeed = 26,
     PulseSpeed = false,
     PulseWalkSpeed = 40,
     PulseActiveTime = 2.0,
-    PulseRestTime = 2.5,
+    PulseRestTime = 2.0,
     InfJump = false,
     NoClip = false,
     Fly = false,
@@ -951,7 +951,7 @@ local function registerAllExistingWorldEntities()
     end
 end
 
-local MAX_ACTIVE_HIGHLIGHTS = 30
+local MAX_ACTIVE_HIGHLIGHTS = 45
 
 local function updateESPVisuals()
     if not cfg.ESPEnabled then
@@ -1106,10 +1106,10 @@ end
 registerAllExistingWorldEntities()
 hookInstantESPListeners()
 
--- // MOVEMENT (FIX SPEED HACK TRẢ VỀ TỐC ĐỘ GỐC + PULSE SPEED THEO NHỊP 2s/2.5s) //
+-- // MOVEMENT (SPEED HACK LOCK + PULSE SPEED BOOST LIÊN KẾT) //
 local savedCanCollide = {}
 local flyBodyVel, flyBodyGyro
-local speedWasApplied = false
+local speedWasControlled = false
 local capturedBaseWalkSpeed = nil
 local DEFAULT_GAME_WALKSPEED = 16
 
@@ -1134,10 +1134,9 @@ local function restoreNoClip()
     table.clear(savedCanCollide)
 end
 
-local function restoreWalkSpeedToOriginal()
+local function restoreDefaultGameSpeed()
     local _, _, hum = getCharacter()
     local targetBase = capturedBaseWalkSpeed or DEFAULT_GAME_WALKSPEED
-    -- Nếu giá trị lưu trước đó vô tình bị dính giá trị hack cao bất thường thì đưa về chuẩn 16
     if targetBase > 24 then
         targetBase = DEFAULT_GAME_WALKSPEED
     end
@@ -1146,7 +1145,7 @@ local function restoreWalkSpeedToOriginal()
             hum.WalkSpeed = targetBase
         end)
     end
-    speedWasApplied = false
+    speedWasControlled = false
     capturedBaseWalkSpeed = nil
     pulseIsBoosting = false
 end
@@ -1154,7 +1153,7 @@ end
 local function resetMovementDefaults()
     stopFly()
     restoreNoClip()
-    restoreWalkSpeedToOriginal()
+    restoreDefaultGameSpeed()
 end
 
 table.insert(Connections, UserInputService.JumpRequest:Connect(function()
@@ -1220,7 +1219,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v26  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v27  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1688,36 +1687,30 @@ for _, info in ipairs(espItemDefs) do
     )
 end
 
--- // TAB 4: PLAYER (SPEED HACK TRẢ VỀ GỐC + PULSE SPEED THEO NHỊP) //
-addSectionHeader(PlayerPage, "SPEED HACK (CỐ ĐỊNH - TỰ TRẢ VỀ TỐC ĐỘ GỐC KHI TẮT)")
-bindConfigToggle(PlayerPage, "Speed Hack (Cố định)", "SpeedHack", function(state)
-    if state then
-        if cfg.PulseSpeed then
-            cfg.PulseSpeed = false
-            refreshAllUI()
-        end
-    else
-        restoreWalkSpeedToOriginal()
+-- // TAB 4: PLAYER (SPEED HACK LOCK + PULSE SPEED BOOST LIÊN KẾT) //
+addSectionHeader(PlayerPage, "SPEED HACK (LOCK TỐC ĐỘ CỐ ĐỊNH - KẾT HỢP ĐƯỢC VỚI SPEED BOOST)")
+bindConfigToggle(PlayerPage, "Speed Hack (Lock WalkSpeed)", "SpeedHack", function(state)
+    if not state and not cfg.PulseSpeed then
+        restoreDefaultGameSpeed()
     end
 end)
-addStepper(PlayerPage, "Walk Speed (Speed Hack)", "WalkSpeed", 16, 220, 4, " st/s")
+addStepper(PlayerPage, "Walk Speed (Mức Lock)", "WalkSpeed", 10, 120, 2, " st/s")
 
-addSectionHeader(PlayerPage, "PULSE SPEED (TĂNG TỐC TẠM THỜI THEO NHỊP - TRÁNH GIẬT LÙI)")
-bindConfigToggle(PlayerPage, "Pulse Speed (Tăng tốc theo nhịp & tự nghỉ)", "PulseSpeed", function(state)
+addSectionHeader(PlayerPage, "SPEED BOOST / PULSE SPEED (TĂNG TẠM THỜI RỒI VỀ SPEED LOCK HOẶC MẶC ĐỊNH)")
+bindConfigToggle(PlayerPage, "Speed Boost (Tăng tạm thời theo nhịp)", "PulseSpeed", function(state)
     if state then
-        if cfg.SpeedHack then
-            cfg.SpeedHack = false
-            refreshAllUI()
-        end
         pulseCycleStart = os.clock()
         pulseIsBoosting = true
     else
-        restoreWalkSpeedToOriginal()
+        pulseIsBoosting = false
+        if not cfg.SpeedHack then
+            restoreDefaultGameSpeed()
+        end
     end
 end)
-addStepper(PlayerPage, "Pulse Walk Speed (Tốc độ nhịp)", "PulseWalkSpeed", 18, 120, 2, " st/s")
-addStepper(PlayerPage, "Thời gian tăng tốc (Active Time)", "PulseActiveTime", 0.5, 5.0, 0.25, "s")
-addStepper(PlayerPage, "Thời gian nghỉ (Rest Time)", "PulseRestTime", 1.0, 6.0, 0.5, "s")
+addStepper(PlayerPage, "Boost Speed (Tốc độ tăng tạm thời)", "PulseWalkSpeed", 16, 120, 2, " st/s")
+addStepper(PlayerPage, "Thời gian Boost (Active Time)", "PulseActiveTime", 0.5, 5.0, 0.25, "s")
+addStepper(PlayerPage, "Thời gian nghỉ (Rest Time)", "PulseRestTime", 0.5, 6.0, 0.5, "s")
 
 addSectionHeader(PlayerPage, "DI CHUYỂN KHÁC")
 bindConfigToggle(PlayerPage, "Inf Jump", "InfJump")
@@ -2227,50 +2220,50 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
     end
 
     if char and hum and hum.Health > 0 then
-        -- 1. Speed Hack cố định
-        if cfg.SpeedHack then
-            if not speedWasApplied then
-                local cur = hum.WalkSpeed
-                capturedBaseWalkSpeed = (cur > 0 and cur <= 24) and cur or DEFAULT_GAME_WALKSPEED
-                speedWasApplied = true
-            end
-            hum.WalkSpeed = cfg.WalkSpeed
+        local lockSpeedActive = cfg.SpeedHack == true
+        local boostFeatureActive = cfg.PulseSpeed == true
+        local isCurrentlyBoosting = false
 
-        -- 2. Pulse Speed: Tăng tốc trong PulseActiveTime (mặc định 2s) rồi nghỉ PulseRestTime (mặc định 2.5s) trả về gốc
-        elseif cfg.PulseSpeed then
+        if boostFeatureActive then
             local activeDur = math.max(0.2, tonumber(cfg.PulseActiveTime) or 2.0)
-            local restDur = math.max(0.5, tonumber(cfg.PulseRestTime) or 2.5)
+            local restDur = math.max(0.2, tonumber(cfg.PulseRestTime) or 2.0)
             local totalCycle = activeDur + restDur
             if pulseCycleStart <= 0 then
                 pulseCycleStart = os.clock()
             end
             local elapsed = (os.clock() - pulseCycleStart) % totalCycle
+            isCurrentlyBoosting = (elapsed < activeDur)
+            pulseIsBoosting = isCurrentlyBoosting
+        else
+            pulseIsBoosting = false
+        end
 
-            if elapsed < activeDur then
-                -- Pha tăng tốc
-                if not pulseIsBoosting then
-                    local cur = hum.WalkSpeed
-                    if not speedWasApplied then
-                        capturedBaseWalkSpeed = (cur > 0 and cur <= 24) and cur or DEFAULT_GAME_WALKSPEED
-                    end
-                    pulseIsBoosting = true
-                end
-                speedWasApplied = true
-                hum.WalkSpeed = cfg.PulseWalkSpeed
-            else
-                -- Pha nghỉ: trả WalkSpeed về giá trị gốc ngay khi chuyển pha
-                if pulseIsBoosting or speedWasApplied then
-                    restoreWalkSpeedToOriginal()
-                end
+        if lockSpeedActive or boostFeatureActive then
+            if not speedWasControlled then
+                local cur = hum.WalkSpeed
+                capturedBaseWalkSpeed = (cur > 0 and cur <= 24) and cur or DEFAULT_GAME_WALKSPEED
+                speedWasControlled = true
             end
 
-        -- 3. Cả 2 đều tắt -> đảm bảo trả WalkSpeed về gốc ngay lập tức
-        elseif speedWasApplied then
-            restoreWalkSpeedToOriginal()
+            if isCurrentlyBoosting then
+                -- Đang trong thời gian Boost tạm thời: áp dụng tốc độ Boost đã set
+                hum.WalkSpeed = tonumber(cfg.PulseWalkSpeed) or 40
+            elseif lockSpeedActive then
+                -- Hết thời gian Boost (hoặc chỉ bật Speed Hack): giữ ở mức WalkSpeed Lock đã set
+                hum.WalkSpeed = tonumber(cfg.WalkSpeed) or 26
+            else
+                -- Chỉ bật Speed Boost và đang ở pha nghỉ (không bật Speed Hack): trả về tốc độ gốc của game
+                local targetBase = capturedBaseWalkSpeed or DEFAULT_GAME_WALKSPEED
+                if targetBase > 24 then targetBase = DEFAULT_GAME_WALKSPEED end
+                hum.WalkSpeed = targetBase
+            end
+        elseif speedWasControlled then
+            -- Tắt cả Speed Hack lẫn Speed Boost: trả về mặc định như cũ của game
+            restoreDefaultGameSpeed()
         end
 
         if cfg.AutoSprint and hum.MoveDirection.Magnitude > 0.05 then
-            if not cfg.SpeedHack and not (cfg.PulseSpeed and pulseIsBoosting) then
+            if not lockSpeedActive and not isCurrentlyBoosting then
                 hum.WalkSpeed = math.max(hum.WalkSpeed, 24)
             end
         end
@@ -2367,4 +2360,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v26] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v27] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
