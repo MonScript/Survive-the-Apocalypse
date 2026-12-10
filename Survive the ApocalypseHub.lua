@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v27.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- SAR_Hub_v31.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -58,7 +58,8 @@ local DEFAULT_CONFIG = {
 
     -- Mục 2: Kill Aura
     KillAura = false,
-    AutoClick = false,          -- Mô phỏng vung vũ khí an toàn, không chiếm chuột
+    FastSwing = false,          -- Vung vũ khí cận chiến nhanh hơn (giống Fast Reload)
+    SwingSpeedBonus = 50,       -- Giảm % hồi chiêu / tăng tốc độ vung vũ khí (10% - 85%)
     TargetPriority = "Nearest", -- "Nearest" | "LowestHP"
     AutoEquip = false,
     WeaponName = "",
@@ -104,6 +105,8 @@ local DEFAULT_CONFIG = {
     NoClip = false,
     Fly = false,
     FlySpeed = 50,
+    FastReload = false,
+    ReloadSpeedBonus = 50, -- Giảm 50% thời gian thay đạn (mặc định 50%, chỉnh 10% - 85%)
     AutoSprint = false,
     BunnyHop = false,
 
@@ -1219,7 +1222,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v27  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v31  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1588,7 +1591,12 @@ bindConfigToggle(LootPage, "mode (Không cần Backpack - Chỉ áp dụng Loot 
 -- // TAB 2: KILL AURA //
 addSectionHeader(AuraPage, "KILL AURA")
 bindConfigToggle(AuraPage, "Bật Kill Aura", "KillAura")
-bindConfigToggle(AuraPage, "Mô phỏng vung vũ khí (Không chiếm chuột / Không bấm màn hình)", "AutoClick")
+bindConfigToggle(AuraPage, "Vung vũ khí nhanh (Fast Swing - Giảm hồi chiêu & tua animation)", "FastSwing", function(state)
+    if not state and typeof(getgenv().SAR_RestoreSwingStats) == "function" then
+        pcall(getgenv().SAR_RestoreSwingStats)
+    end
+end)
+addStepper(AuraPage, "Mức tăng tốc vung cận chiến (%)", "SwingSpeedBonus", 10, 85, 5, "%")
 bindConfigToggle(AuraPage, "Tự cầm vũ khí (Auto-Equip)", "AutoEquip")
 bindConfigToggle(AuraPage, "Extended Range (+2 studs)", "ExtendedRange")
 addStepper(AuraPage, "Tầm đánh (Base Range)", "BaseRange", 4, 32, 2, " st")
@@ -1603,6 +1611,8 @@ end)
 table.insert(UIRefreshers, function()
     priorityBtn.Text = "Ưu tiên: " .. cfg.TargetPriority
 end)
+
+
 
 -- // TAB 3: ESP TOÀN DIỆN //
 addSectionHeader(ESPPage, "1. CÀI ĐẶT CHUNG ESP (HIỂN THỊ TỨC THÌ TOÀN BẢN ĐỒ)")
@@ -1711,6 +1721,14 @@ end)
 addStepper(PlayerPage, "Boost Speed (Tốc độ tăng tạm thời)", "PulseWalkSpeed", 16, 120, 2, " st/s")
 addStepper(PlayerPage, "Thời gian Boost (Active Time)", "PulseActiveTime", 0.5, 5.0, 0.25, "s")
 addStepper(PlayerPage, "Thời gian nghỉ (Rest Time)", "PulseRestTime", 0.5, 6.0, 0.5, "s")
+
+addSectionHeader(PlayerPage, "FAST RELOAD (RÚT NGẮN THỜI GIAN THAY ĐẠN SÚNG)")
+bindConfigToggle(PlayerPage, "Bật Fast Reload (Giảm thời gian nạp đạn)", "FastReload", function(state)
+    if not state and typeof(getgenv().SAR_RestoreReloadStats) == "function" then
+        pcall(getgenv().SAR_RestoreReloadStats)
+    end
+end)
+addStepper(PlayerPage, "Mức rút ngắn thời gian nạp (%)", "ReloadSpeedBonus", 10, 85, 5, "%")
 
 addSectionHeader(PlayerPage, "DI CHUYỂN KHÁC")
 bindConfigToggle(PlayerPage, "Inf Jump", "InfJump")
@@ -2116,14 +2134,6 @@ local function getMobsInRange(hrp, maxRange)
     return mobs
 end
 
-local function simulateWeaponSwingVisual(tool)
-    if not tool or not tool:IsA("Tool") then return end
-    local swingEv = tool:FindFirstChild("SwingEvent")
-    if swingEv and swingEv:IsA("BindableEvent") then
-        pcall(function() swingEv:Fire() end)
-    end
-end
-
 task.spawn(function()
     while Running do
         if cfg.KillAura then
@@ -2153,9 +2163,6 @@ task.spawn(function()
                         end
 
                         if #targetModels > 0 then
-                            if cfg.AutoClick then
-                                simulateWeaponSwingVisual(tool)
-                            end
                             if swingRemote and swingRemote:IsA("RemoteEvent") then
                                 pcall(function() swingRemote:FireServer() end)
                             end
@@ -2324,8 +2331,286 @@ table.insert(Connections, RunService.RenderStepped:Connect(function()
         elseif flyBodyVel or flyBodyGyro then
             stopFly()
         end
+
+        if cfg.FastReload then
+            if typeof(getgenv().SAR_ApplyFastReload) == "function" then
+                pcall(getgenv().SAR_ApplyFastReload, char, hum)
+            end
+        elseif getgenv().SAR_FastReloadWasActive then
+            if typeof(getgenv().SAR_RestoreReloadStats) == "function" then
+                pcall(getgenv().SAR_RestoreReloadStats)
+            end
+        end
+
+        if cfg.FastSwing then
+            if typeof(getgenv().SAR_ApplyFastSwing) == "function" then
+                pcall(getgenv().SAR_ApplyFastSwing, char, hum)
+            end
+        elseif getgenv().SAR_FastSwingWasActive then
+            if typeof(getgenv().SAR_RestoreSwingStats) == "function" then
+                pcall(getgenv().SAR_RestoreSwingStats)
+            end
+        end
     end
 end))
+
+-- // FAST RELOAD HELPER (LƯU GIÁ TRỊ GỐC, RÚT NGẮN THỜI GIAN THAY ĐẠN & TUA NHANH ANIMATION) //
+local OriginalReloadValues = setmetatable({}, { __mode = "k" })
+local OriginalReloadAttrs = setmetatable({}, { __mode = "k" })
+getgenv().SAR_FastReloadWasActive = false
+
+local function isReloadTimeKey(lowerKey)
+    if string.find(lowerKey, "reload", 1, true) then
+        if string.find(lowerKey, "time", 1, true)
+            or string.find(lowerKey, "dur", 1, true)
+            or string.find(lowerKey, "delay", 1, true)
+            or string.find(lowerKey, "cooldown", 1, true)
+            or lowerKey == "reload" then
+            return true
+        end
+    end
+    return false
+end
+
+local function isReloadRateKey(lowerKey)
+    if string.find(lowerKey, "reload", 1, true) then
+        if string.find(lowerKey, "speed", 1, true)
+            or string.find(lowerKey, "rate", 1, true)
+            or string.find(lowerKey, "mult", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function applyFastReloadToInstance(inst, timeScale, speedMult)
+    if not inst then return end
+
+    local attrs = inst:GetAttributes()
+    for attrName, val in pairs(attrs) do
+        if typeof(val) == "number" and val > 0 then
+            local lk = string.lower(attrName)
+            if isReloadTimeKey(lk) or isReloadRateKey(lk) then
+                OriginalReloadAttrs[inst] = OriginalReloadAttrs[inst] or {}
+                if OriginalReloadAttrs[inst][attrName] == nil then
+                    OriginalReloadAttrs[inst][attrName] = val
+                end
+                local orig = OriginalReloadAttrs[inst][attrName]
+                local targetVal = isReloadTimeKey(lk) and math.max(0.08, orig * timeScale) or (orig * speedMult)
+                if math.abs(val - targetVal) > 0.001 then
+                    pcall(function() inst:SetAttribute(attrName, targetVal) end)
+                end
+            end
+        end
+    end
+
+    for _, desc in ipairs(inst:GetDescendants()) do
+        if desc:IsA("NumberValue") or desc:IsA("IntValue") then
+            local lk = string.lower(desc.Name)
+            if (isReloadTimeKey(lk) or isReloadRateKey(lk)) and desc.Value > 0 then
+                if OriginalReloadValues[desc] == nil then
+                    OriginalReloadValues[desc] = desc.Value
+                end
+                local orig = OriginalReloadValues[desc]
+                local rawTarget = isReloadTimeKey(lk) and math.max(0.08, orig * timeScale) or (orig * speedMult)
+                local targetVal = desc:IsA("IntValue") and math.max(1, math.floor(rawTarget + 0.5)) or rawTarget
+                if math.abs(desc.Value - targetVal) > 0.001 then
+                    pcall(function() desc.Value = targetVal end)
+                end
+            end
+        end
+    end
+end
+
+getgenv().SAR_ApplyFastReload = function(char, hum)
+    getgenv().SAR_FastReloadWasActive = true
+    local bonusPct = math.clamp(tonumber(cfg.ReloadSpeedBonus) or 50, 10, 85)
+    local timeScale = math.max(0.15, 1 - (bonusPct / 100))
+    local speedMult = 1 / timeScale
+
+    local containers = { char, LocalPlayer:FindFirstChild("Backpack") }
+    for _, cont in ipairs(containers) do
+        if cont then
+            applyFastReloadToInstance(cont, timeScale, speedMult)
+            for _, tool in ipairs(cont:GetChildren()) do
+                if tool:IsA("Tool") and not isMeleeWeapon(tool) then
+                    applyFastReloadToInstance(tool, timeScale, speedMult)
+                end
+            end
+        end
+    end
+
+    -- Tua nhanh AnimationTrack nạp đạn nếu game đồng bộ thời điểm nạp xong theo Animation
+    if hum then
+        local animator = hum:FindFirstChildOfClass("Animator")
+        if animator then
+            for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                local tName = string.lower(tostring(track.Name or ""))
+                if string.find(tName, "reload", 1, true) then
+                    pcall(function()
+                        if math.abs(track.Speed - speedMult) > 0.05 then
+                            track:AdjustSpeed(speedMult)
+                        end
+                    end)
+                end
+            end
+        end
+    end
+end
+
+getgenv().SAR_RestoreReloadStats = function()
+    getgenv().SAR_FastReloadWasActive = false
+    for inst, attrMap in pairs(OriginalReloadAttrs) do
+        if inst and inst.Parent then
+            for attrName, origVal in pairs(attrMap) do
+                pcall(function() inst:SetAttribute(attrName, origVal) end)
+            end
+        end
+    end
+    for valObj, origVal in pairs(OriginalReloadValues) do
+        if valObj and valObj.Parent then
+            pcall(function() valObj.Value = origVal end)
+        end
+    end
+    OriginalReloadAttrs = setmetatable({}, { __mode = "k" })
+    OriginalReloadValues = setmetatable({}, { __mode = "k" })
+end
+
+-- // FAST SWING HELPER (RÚT NGẮN COOLDOWN/DELAY & TUA NHANH ANIMATION VŨ KHÍ CẬN CHIẾN) //
+local OriginalSwingValues = setmetatable({}, { __mode = "k" })
+local OriginalSwingAttrs = setmetatable({}, { __mode = "k" })
+getgenv().SAR_FastSwingWasActive = false
+
+local function isSwingCooldownKey(lowerKey)
+    if string.find(lowerKey, "swing", 1, true)
+        or string.find(lowerKey, "attack", 1, true)
+        or string.find(lowerKey, "slash", 1, true)
+        or string.find(lowerKey, "hit", 1, true)
+        or string.find(lowerKey, "melee", 1, true)
+        or string.find(lowerKey, "cooldown", 1, true)
+        or string.find(lowerKey, "debounce", 1, true) then
+        if string.find(lowerKey, "time", 1, true)
+            or string.find(lowerKey, "delay", 1, true)
+            or string.find(lowerKey, "cooldown", 1, true)
+            or string.find(lowerKey, "debounce", 1, true)
+            or string.find(lowerKey, "cd", 1, true)
+            or string.find(lowerKey, "dur", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function isSwingSpeedRateKey(lowerKey)
+    if string.find(lowerKey, "swing", 1, true)
+        or string.find(lowerKey, "attack", 1, true)
+        or string.find(lowerKey, "slash", 1, true)
+        or string.find(lowerKey, "melee", 1, true) then
+        if string.find(lowerKey, "speed", 1, true)
+            or string.find(lowerKey, "rate", 1, true)
+            or string.find(lowerKey, "mult", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function applyFastSwingToInstance(inst, timeScale, speedMult)
+    if not inst then return end
+
+    local attrs = inst:GetAttributes()
+    for attrName, val in pairs(attrs) do
+        if typeof(val) == "number" and val > 0 then
+            local lk = string.lower(attrName)
+            if isSwingCooldownKey(lk) or isSwingSpeedRateKey(lk) then
+                OriginalSwingAttrs[inst] = OriginalSwingAttrs[inst] or {}
+                if OriginalSwingAttrs[inst][attrName] == nil then
+                    OriginalSwingAttrs[inst][attrName] = val
+                end
+                local orig = OriginalSwingAttrs[inst][attrName]
+                local targetVal = isSwingCooldownKey(lk) and math.max(0.05, orig * timeScale) or (orig * speedMult)
+                if math.abs(val - targetVal) > 0.001 then
+                    pcall(function() inst:SetAttribute(attrName, targetVal) end)
+                end
+            end
+        end
+    end
+
+    for _, desc in ipairs(inst:GetDescendants()) do
+        if desc:IsA("NumberValue") or desc:IsA("IntValue") then
+            local lk = string.lower(desc.Name)
+            if (isSwingCooldownKey(lk) or isSwingSpeedRateKey(lk)) and desc.Value > 0 then
+                if OriginalSwingValues[desc] == nil then
+                    OriginalSwingValues[desc] = desc.Value
+                end
+                local orig = OriginalSwingValues[desc]
+                local rawTarget = isSwingCooldownKey(lk) and math.max(0.05, orig * timeScale) or (orig * speedMult)
+                local targetVal = desc:IsA("IntValue") and math.max(1, math.floor(rawTarget + 0.5)) or rawTarget
+                if math.abs(desc.Value - targetVal) > 0.001 then
+                    pcall(function() desc.Value = targetVal end)
+                end
+            end
+        end
+    end
+end
+
+getgenv().SAR_ApplyFastSwing = function(char, hum)
+    getgenv().SAR_FastSwingWasActive = true
+    local bonusPct = math.clamp(tonumber(cfg.SwingSpeedBonus) or 50, 10, 85)
+    local timeScale = math.max(0.15, 1 - (bonusPct / 100))
+    local speedMult = 1 / timeScale
+
+    local containers = { char, LocalPlayer:FindFirstChild("Backpack") }
+    for _, cont in ipairs(containers) do
+        if cont then
+            applyFastSwingToInstance(cont, timeScale, speedMult)
+            for _, tool in ipairs(cont:GetChildren()) do
+                if tool:IsA("Tool") and isMeleeWeapon(tool) then
+                    applyFastSwingToInstance(tool, timeScale, speedMult)
+                end
+            end
+        end
+    end
+
+    -- Tua nhanh AnimationTrack vung/chém cận chiến
+    if hum then
+        local animator = hum:FindFirstChildOfClass("Animator")
+        if animator then
+            for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+                local tName = string.lower(tostring(track.Name or ""))
+                if string.find(tName, "swing", 1, true)
+                    or string.find(tName, "attack", 1, true)
+                    or string.find(tName, "slash", 1, true)
+                    or string.find(tName, "hit", 1, true)
+                    or string.find(tName, "melee", 1, true) then
+                    pcall(function()
+                        if math.abs(track.Speed - speedMult) > 0.05 then
+                            track:AdjustSpeed(speedMult)
+                        end
+                    end)
+                end
+            end
+        end
+    end
+end
+
+getgenv().SAR_RestoreSwingStats = function()
+    getgenv().SAR_FastSwingWasActive = false
+    for inst, attrMap in pairs(OriginalSwingAttrs) do
+        if inst and inst.Parent then
+            for attrName, origVal in pairs(attrMap) do
+                pcall(function() inst:SetAttribute(attrName, origVal) end)
+            end
+        end
+    end
+    for valObj, origVal in pairs(OriginalSwingValues) do
+        if valObj and valObj.Parent then
+            pcall(function() valObj.Value = origVal end)
+        end
+    end
+    OriginalSwingAttrs = setmetatable({}, { __mode = "k" })
+    OriginalSwingValues = setmetatable({}, { __mode = "k" })
+end
 
 -- // DỌN DẸP //
 local function cleanup()
@@ -2334,6 +2619,12 @@ local function cleanup()
         pcall(saveConfigNow)
     end
     pcall(function()
+        if typeof(getgenv().SAR_RestoreReloadStats) == "function" then
+            getgenv().SAR_RestoreReloadStats()
+        end
+        if typeof(getgenv().SAR_RestoreSwingStats) == "function" then
+            getgenv().SAR_RestoreSwingStats()
+        end
         resetMovementDefaults()
         applyFullbright(false)
         applyRemoveFog(false)
@@ -2360,4 +2651,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v27] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v31] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
