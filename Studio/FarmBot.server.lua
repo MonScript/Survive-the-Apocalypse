@@ -1,4 +1,5 @@
--- SAR v2 | Server Script under a uniquely named unanchored NPC rig.
+-- SAR v2.1 | Server Script under a uniquely named unanchored NPC rig.
+-- Or put this Script in ServerScriptService with a rig named FarmBot in Workspace.
 -- Place a small anchored non-colliding SARDepot part in Workspace.
 -- Dedicated test place: actual drops are transferred into ServerStorage.
 -- Workspace.DroppedItems: loose Tool/Model/Part drops, or tag loose drops SARResource.
@@ -9,11 +10,31 @@ local Players = game:GetService("Players")
 local Pathfinding = game:GetService("PathfindingService")
 local Tags = game:GetService("CollectionService")
 local ServerStorage = game:GetService("ServerStorage")
+local function setupError(reason)
+    warn("[SAR FarmBot] " .. reason)
+end
+if not game:GetService("RunService"):IsServer() or not script or not script.Parent then
+    return setupError("Run as a server Script in Roblox Studio, inside an NPC rig or ServerScriptService.")
+end
 local bot = script.Parent
-local human = bot:WaitForChild("Humanoid")
-local root = bot:WaitForChild("HumanoidRootPart")
-local depot = workspace:WaitForChild("SARDepot")
-assert(depot:IsA("BasePart"), "SARDepot must be a BasePart")
+if bot == game:GetService("ServerScriptService") then
+    bot = workspace:WaitForChild("FarmBot", 10)
+end
+if not bot or not bot:IsA("Model") or not bot:IsDescendantOf(workspace) or Players:GetPlayerFromCharacter(bot) then
+    return setupError("Expected an NPC Model in Workspace. For ServerScriptService, name it FarmBot.")
+end
+local human = bot:WaitForChild("Humanoid", 10)
+if not human or not human:IsA("Humanoid") then
+    return setupError("Missing Humanoid in " .. bot.Name)
+end
+local root = bot:WaitForChild("HumanoidRootPart", 10)
+if not root or not root:IsA("BasePart") then
+    return setupError("Missing HumanoidRootPart in " .. bot.Name)
+end
+local depot = workspace:WaitForChild("SARDepot", 10)
+if not depot or not depot:IsA("BasePart") then
+    return setupError("Add a Part named SARDepot directly under Workspace.")
+end
 local function folder(parent, name)
     local f = parent:FindFirstChild(name) or Instance.new("Folder")
     assert(f:IsA("Folder"))
