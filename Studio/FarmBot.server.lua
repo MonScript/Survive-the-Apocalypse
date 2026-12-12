@@ -1,8 +1,11 @@
--- SAR | Server Script inside a uniquely named dedicated NPC rig with Humanoid and HumanoidRootPart.
--- In Workspace tag small anchored, non-colliding BaseParts SARResource. Each is one item.
--- Add a small anchored, non-colliding BasePart named SARDepot to Workspace. ServerStorage/SARStock holds collected parts.
--- NPC attributes: Farming (boolean, defaults true), Capacity (number, defaults 10),
--- Category (string, empty accepts all). Set Category on resources to filter them.
+-- SAR v2 | Server Script under a uniquely named unanchored NPC rig.
+-- Place a small anchored non-colliding SARDepot part in Workspace.
+-- Dedicated test place: actual drops are transferred into ServerStorage.
+-- Workspace.DroppedItems: loose Tool/Model/Part drops, or tag loose drops SARResource.
+-- Workspace.Characters: named zombie rigs, or tag enemy NPC models SARZombie.
+-- Attributes: Farming (bool), Capacity (default 10), Category (empty = all).
+-- FarmState exposes current action. No player controls or client remotes.
+local Players = game:GetService("Players")
 local Pathfinding = game:GetService("PathfindingService")
 local Tags = game:GetService("CollectionService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -26,86 +29,204 @@ local retry = setmetatable({}, {__mode = "k"})
 local function active()
     return bot:IsDescendantOf(workspace) and human.Health > 0 and bot:GetAttribute("Farming") ~= false
 end
-local function wanted(item)
-    local category = bot:GetAttribute("Category")
-    return item:IsA("BasePart") and item.Anchored and item ~= depot
-        and item:IsDescendantOf(workspace) and Tags:HasTag(item, "SARResource")
-        and (not category or category == "" or item:GetAttribute("Category") == category)
+
+-- Exact names from SAR_Hub_v31. Fuel is excluded by default.
+local groups = {
+    Medical = {
+        "medkit", "advanced medkit", "first aid", "bandage", "compound r",
+        "compound s", "compound i", "recovery compound", "compound", "stimpack",
+        "adrenaline", "radiation pill", "syringe", "painkiller", "pill",
+        "antidote", "vaccine", "blood", "heal", "medical"
+    },
+    Batteries = {
+        "battery", "battery pack", "car battery", "large battery", "super battery",
+        "alien battery", "power cell", "energy cell", "gói pin", "pin", "cell"
+    },
+    Scraps = {
+        "scrap", "scraps", "screws", "screw", "metal", "refined metal", "metal sheet",
+        "wood", "plank", "log", "stone", "rock", "iron", "steel", "copper",
+        "copper wire", "cloth", "fabric", "wire", "tape", "gear", "spring", "pipe",
+        "bolt", "nail", "dumbell", "dumbbell", "bucket", "tray", "spatula",
+        "exhaust pipe", "satellite dish", "watch", "ac", "reactor component",
+        "tv", "circuit board", "motherboard", "microchip", "engine part",
+        "alien material", "alien scrap", "alien core", "alien crystal", "dark matter", "uranium"
+    },
+    Food = {
+        "bloxiade", "bloxy cola", "cola", "soda", "water", "water bottle", "juice",
+        "drink", "food", "bread", "apple", "meat", "cooked meat", "raw meat",
+        "steak", "burger", "pizza", "soup", "beans", "can of beans", "snack",
+        "energy bar", "ration", "ration pack", "berry", "carrot", "mre", "chips"
+    },
+}
+local categories = {}
+for group, names in groups do
+    for _, name in names do categories[name] = group end
 end
-local function nearest()
-    local best, distance = nil, math.huge
-    for _, item in Tags:GetTagged("SARResource") do
-        if wanted(item) and (retry[item] or 0) <= time() then
-            local d = (root.Position - item.Position).Magnitude
-            if d < distance then
-                best, distance = item, d
+local enemies = {
+    zombie=true, ["muscle zombie"]=true, ["explosive zombie"]=true,
+    ["normal zombie"]=true, crawler=true, screamer=true, ghost=true,
+}
+local function body(obj)
+    if obj:IsA("BasePart") then return obj end
+    if obj:IsA("Model") then
+        return obj:FindFirstChild("HumanoidRootPart") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+    if obj:IsA("Tool") then return obj:FindFirstChild("Handle") end
+end
+local function candidates(folderName, tag)
+    local list = Tags:GetTagged(tag)
+    local container = workspace:FindFirstChild(folderName)
+    if container then
+        for _, obj in container:GetChildren() do table.insert(list, obj) end
+    end
+    return list, container
+end
+local function ready(obj)
+    return obj:IsDescendantOf(workspace) and (retry[obj] or 0) <= time()
+end
+local function hostile(obj)
+    if obj == bot or not obj:IsA("Model") or Players:GetPlayerFromCharacter(obj) then return end
+    if obj:GetAttribute("Friendly") or obj:IsDescendantOf(bot) or not ready(obj) then return end
+    if not Tags:HasTag(obj, "SARZombie") and not enemies[obj.Name:lower()] then return end
+    local h = obj:FindFirstChildOfClass("Humanoid")
+    if h and h.Health > 0 then return h end
+end
+local function threat()
+    local best, distance = nil, 28
+    local list = candidates("Characters", "SARZombie")
+    for _, obj in list do
+        if hostile(obj) then
+            local part = body(obj)
+            if part and part:IsA("BasePart") then
+                local d = (root.Position - part.Position).Magnitude
+                if d < distance then best, distance = obj, d end
             end
         end
     end
     return best
 end
-local function valid(target)
-    return active() and ((target == depot and depot:IsDescendantOf(workspace)) or wanted(target))
+local function wanted(obj, container)
+    if not ready(obj) or obj == depot or obj == bot or obj:IsAncestorOf(bot) then return false end
+    local tagged = Tags:HasTag(obj, "SARResource")
+    if obj.Parent ~= container and not (tagged and obj.Parent == workspace) then return false end
+    if obj:FindFirstChildWhichIsA("Humanoid", true) then return false end
+    local name = obj.Name:lower()
+    if name:find("fuel", 1, true) then return false end
+    local group = obj:GetAttribute("Category") or categories[name]
+    local filter = bot:GetAttribute("Category")
+    return (tagged or group ~= nil) and group ~= "Fuel" and group ~= "Fuels" and (not filter or filter == "" or filter == group)
 end
-local function arrived(target)
-    if (root.Position - target.Position).Magnitude > 5 then return false end
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {bot}
-    local hit = workspace:Raycast(root.Position, target.Position - root.Position, params)
-    return not hit or hit.Instance == target
-end
-local function walk(target)
-    if arrived(target) then return true end
-    local path = Pathfinding:CreatePath()
-    local ok = pcall(function()
-        path:ComputeAsync(root.Position, target.Position)
-    end)
-    if not ok or path.Status ~= Enum.PathStatus.Success then
-        path:Destroy()
-        return false
+local function nearest()
+    local best, distance = nil, math.huge
+    local list, container = candidates("DroppedItems", "SARResource")
+    for _, obj in list do
+        if wanted(obj, container) then
+            local part = body(obj)
+            if part and part:IsA("BasePart") then
+                local d = (root.Position - part.Position).Magnitude
+                if d < distance then best, distance = obj, d end
+            end
+        end
     end
-    local points = path:GetWaypoints()
-    path:Destroy()
-    for i = 2, #points do
-        if not valid(target) then return false end
-        local point = points[i]
-        if point.Action == Enum.PathWaypointAction.Jump then human.Jump = true end
-        human:MoveTo(point.Position)
-        local deadline = time() + 3
-        repeat
-            task.wait(0.1)
-            if not valid(target) or time() > deadline then return false end
-            if arrived(target) then return true end
-            local delta = root.Position - point.Position
-        until Vector3.new(delta.X, 0, delta.Z).Magnitude < 1.6 and math.abs(delta.Y) < 5
-    end
-    return valid(target) and arrived(target)
+    return best
 end
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Exclude
+params.FilterDescendantsInstances = {bot}
+local function close(obj, part)
+    local delta = part.Position - root.Position
+    if delta.Magnitude > 5 then return false end
+    local hit = workspace:Raycast(root.Position, delta, params)
+    return not hit or hit.Instance == obj or hit.Instance:IsDescendantOf(obj)
+end
+
 local function capacity()
     return math.max(1, math.floor(tonumber(bot:GetAttribute("Capacity")) or 10))
 end
-while bot:IsDescendantOf(workspace) and human.Health > 0 do
-    task.wait(0.25)
-    if not active() then continue end
-    local count = #bag:GetChildren()
-    local target: BasePart? = nil
-    if count < capacity() then target = nearest() end
-    if not target and count > 0 then target = depot end
-    if not target then continue end
-    local reached = walk(target)
-    human:MoveTo(root.Position)
-    if reached and valid(target) and arrived(target) then
-        if target == depot then
-            for _, item in bag:GetChildren() do
-                item.Parent = stock
-            end
-        elseif #bag:GetChildren() < capacity() then
-            target.Parent = bag
-        end
-    elseif target == depot then
-        task.wait(2)
-    else
-        retry[target] = time() + 10
+local function valid(obj, mode)
+    if not active() or not ready(obj) then return false end
+    if mode == "Fight" then return hostile(obj) ~= nil and (obj.Parent == workspace:FindFirstChild("Characters") or Tags:HasTag(obj, "SARZombie")) end
+    if mode == "Return" then return obj == depot end
+    return wanted(obj, workspace:FindFirstChild("DroppedItems")) and #bag:GetChildren() < capacity()
+end
+local function navigate(obj, mode, part)
+    local destination = part.Position
+    local path = Pathfinding:CreatePath({AgentCanJump=true, WaypointSpacing=4})
+    local ok = pcall(function() path:ComputeAsync(root.Position, destination) end)
+    if not ok or path.Status ~= Enum.PathStatus.Success then
+        path:Destroy()
+        retry[obj] = time() + (mode == "Loot" and 8 or 1)
+        return
     end
+    local points = path:GetWaypoints()
+    local index, blocked = 2, false
+    local connection = path.Blocked:Connect(function(i)
+        if i >= index then blocked = true end
+    end)
+    local scan = time()
+    while index <= #points and not blocked and valid(obj, mode) do
+        local point = points[index]
+        if point.Action == Enum.PathWaypointAction.Jump then human.Jump = true end
+        human:MoveTo(point.Position)
+        local limit = time() + 2.5
+        while true do
+            task.wait(0.1)
+            if blocked or not valid(obj, mode) or body(obj) ~= part
+                or close(obj, part) or (destination - part.Position).Magnitude > 4 then
+                blocked = true
+                break
+            end
+            if mode ~= "Fight" and time() >= scan then
+                scan = time() + 0.35
+                if threat() then blocked = true break end
+            end
+            local delta = root.Position - point.Position
+            if Vector3.new(delta.X, 0, delta.Z).Magnitude < 1.6 and math.abs(delta.Y) < 5 then break end
+            if time() >= limit then
+                retry[obj] = time() + 1
+                blocked = true
+                break
+            end
+        end
+        index += 1
+    end
+    connection:Disconnect()
+    path:Destroy()
+    if root.Parent then human:MoveTo(root.Position) end
+    if not blocked and valid(obj, mode) and not close(obj, part) then retry[obj] = time() + 2 end
+end
+
+local nextHit = 0
+local function step()
+    if not active() then bot:SetAttribute("FarmState", "Paused") return end
+    local obj, mode = threat(), "Fight"
+    if not obj then
+        local count = #bag:GetChildren()
+        if count < capacity() then obj, mode = nearest(), "Loot" end
+        if not obj and count > 0 then obj, mode = depot, "Return" end
+    end
+    if not obj or not valid(obj, mode) then
+        bot:SetAttribute("FarmState", "Idle")
+        return
+    end
+    bot:SetAttribute("FarmState", mode)
+    local part = body(obj)
+    if not part or not part:IsA("BasePart") then return end
+    if not close(obj, part) then
+        navigate(obj, mode, part)
+    elseif mode == "Fight" then
+        local enemy = hostile(obj)
+        if enemy and time() >= nextHit then
+            nextHit = time() + 0.8
+            enemy:TakeDamage(15)
+        end
+    elseif mode == "Return" then
+        for _, item in bag:GetChildren() do item.Parent = stock end
+    else
+        obj.Parent = bag
+    end
+end
+while bot:IsDescendantOf(workspace) and human.Health > 0 do
+    step()
+    task.wait(0.2)
 end
