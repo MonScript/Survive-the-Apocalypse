@@ -1,10 +1,14 @@
--- SAR v2.1 | Server Script under a uniquely named unanchored NPC rig.
+-- SAR v2.2 | Server Script under a uniquely named unanchored NPC rig.
 -- Or put this Script in ServerScriptService with a rig named FarmBot in Workspace.
 -- Place a small anchored non-colliding SARDepot part in Workspace.
 -- Dedicated test place: actual drops are transferred into ServerStorage.
 -- Workspace.DroppedItems: loose Tool/Model/Part drops, or tag loose drops SARResource.
 -- Workspace.Characters: named zombie rigs, or tag enemy NPC models SARZombie.
 -- Attributes: Farming (bool), Capacity (default 10), Category (empty = all).
+-- Put trusted Tools in NPC.Equipment (Folder). Use unanchored handles.
+-- Pack: IsBackpack=true or name containing Backpack. Weapon: Damage > 0
+-- or BaseDamage (number attribute or numeric child), optional Cooldown in seconds.
+-- The NPC applies game damage itself. Use passive Tools without extra damage scripts.
 -- FarmState exposes current action. No player controls or client remotes.
 local Players = game:GetService("Players")
 local Pathfinding = game:GetService("PathfindingService")
@@ -170,7 +174,124 @@ local function valid(obj, mode)
     if mode == "Return" then return obj == depot end
     return wanted(obj, workspace:FindFirstChild("DroppedItems")) and #bag:GetChildren() < capacity()
 end
-local function navigate(obj, mode, part)
+-- Only use gear intentionally supplied to the NPC, never untrusted world drops.
+local gear = folder(bot, "Equipment")
+local function stat(tool, key)
+    local value = tool:GetAttribute(key)
+    if value == nil then
+        local child = tool:FindFirstChild(key)
+        if child and (child:IsA("NumberValue") or child:IsA("IntValue")) then value = child.Value end
+    end
+    local n = tonumber(value)
+    if n and n == n and math.abs(n) < math.huge then return n end
+end
+local function bestTool(mode)
+    local chosen, score, delay = nil, -1, math.huge
+    for _, owner in {bot, gear} do
+        for _, tool in owner:GetChildren() do
+            if not tool:IsA("Tool") or not tool.Enabled then continue end
+            local handle = tool:FindFirstChild("Handle")
+            if tool.RequiresHandle and not (handle and handle:IsA("BasePart")) then continue end
+            if handle and handle:IsA("BasePart") and handle.Anchored then continue end
+            local pack = tool:GetAttribute("IsBackpack") == true or tool.Name:lower():find("backpack", 1, true) ~= nil
+            local power = stat(tool, "Damage") or stat(tool, "BaseDamage")
+            local cooldown = math.max(0.2, stat(tool, "Cooldown") or 0.8)
+            if mode == "Fight" then
+                if pack or not power or power <= 0 then continue end
+            else
+                if not pack then continue end
+                power = stat(tool, "Capacity") or 0
+            end
+            if power > score or (power == score and cooldown < delay) then
+                chosen, score, delay = tool, power, cooldown
+            end
+        end
+    end
+    return chosen, score, delay
+end
+local function equip(mode)
+    local current = bot:FindFirstChildOfClass("Tool")
+    bot:SetAttribute("HeldTool", current and current.Name or "")
+    local tool, damage, cooldown = bestTool(mode)
+    if not tool then
+        bot:SetAttribute("FarmState", mode == "Fight" and "NeedWeapon" or "NeedBackpack")
+        return
+    end
+    for _, held in bot:GetChildren() do
+        if held:IsA("Tool") and held ~= tool then held.Parent = gear end
+    end
+    if tool.Parent ~= bot then human:EquipTool(tool) end
+    if tool.Parent ~= bot then
+        bot:SetAttribute("FarmState", "EquipFailed")
+        return
+    end
+    bot:SetAttribute("HeldTool", tool.Name)
+    return tool, damage, cooldown
+end
+-- Sweep a torso-sized box along travel direction. Check ground before sidestepping.
+local sensor = RaycastParams.new()
+sensor.FilterType = Enum.RaycastFilterType.Exclude
+sensor.RespectCanCollide = true
+sensor.CollisionGroup = root.CollisionGroup
+-- Publish a full 360-degree scan even while idle or standing still.
+task.spawn(function()
+    local radar = RaycastParams.new()
+    radar.FilterType = Enum.RaycastFilterType.Exclude
+    radar.FilterDescendantsInstances = {bot}
+    radar.RespectCanCollide = true
+    radar.CollisionGroup = root.CollisionGroup
+    while root:IsDescendantOf(workspace) and human.Health > 0 do
+        if active() then
+            local origin = root.Position
+            local nearestWall, sectors = 12, 0
+            for i = 0, 11 do
+                local angle = math.rad(i * 30)
+                local hit = workspace:Raycast(origin, Vector3.new(math.sin(angle), 0, math.cos(angle)) * 12, radar)
+                if hit then
+                    sectors += 1
+                    nearestWall = math.min(nearestWall, hit.Distance)
+                end
+            end
+            bot:SetAttribute("BlockedSectors", sectors)
+            bot:SetAttribute("NearestObstacle", math.round(nearestWall * 10) / 10)
+        end
+        task.wait(0.4)
+    end
+end)
+local function avoid(obj, delta)
+    local flat = Vector3.new(delta.X, 0, delta.Z)
+    if flat.Magnitude < 1.6 or human.FloorMaterial == Enum.Material.Air then return false end
+    sensor.FilterDescendantsInstances = {bot, obj}
+    local origin = root.Position
+    local forward = flat.Unit
+    local frame = CFrame.lookAt(origin, origin + forward)
+    local size = Vector3.new(2.4, 3, 0.4)
+    local function wall(vector)
+        return workspace:Blockcast(frame, size, vector, sensor)
+    end
+    if not wall(forward * math.min(4, flat.Magnitude)) then return false end
+    local best, clearance = nil, -1
+    for _, angle in {45, -45, 90, -90, 135, -135} do
+        local vector = CFrame.Angles(0, math.rad(angle), 0):VectorToWorldSpace(forward) * 3.5
+        if wall(vector) then continue end
+        local goal = origin + vector
+        local ground = workspace:Raycast(goal, Vector3.new(0, -6, 0), sensor)
+        if not ground or ground.Normal.Y < 0.7 or ground.Material == Enum.Material.Water then continue end
+        local ahead = workspace:Blockcast(frame + vector, size, forward * 5, sensor)
+        local score = (ahead and ahead.Distance or 5) + forward:Dot(vector.Unit)
+        if score > clearance then best, clearance = goal, score end
+    end
+    if not best then return false end
+    bot:SetAttribute("FarmState", "Avoid")
+    human:MoveTo(best)
+    local deadline = time() + 0.65
+    repeat
+        task.wait(0.08)
+    until not active() or time() >= deadline or (best - root.Position).Magnitude < 1.2
+    return true
+end
+local detours = setmetatable({}, {__mode = "k"})
+local function navigate(obj, mode, part, tool)
     local destination = part.Position
     local path = Pathfinding:CreatePath({AgentCanJump=true, WaypointSpacing=4})
     local ok = pcall(function() path:ComputeAsync(root.Position, destination) end)
@@ -184,7 +305,9 @@ local function navigate(obj, mode, part)
     local connection = path.Blocked:Connect(function(i)
         if i >= index then blocked = true end
     end)
-    local scan = time()
+    local scan, probe = time(), time()
+    local previous = detours[obj]
+    if previous and (previous.origin - root.Position).Magnitude > 8 then detours[obj] = nil end
     while index <= #points and not blocked and valid(obj, mode) do
         local point = points[index]
         if point.Action == Enum.PathWaypointAction.Jump then human.Jump = true end
@@ -192,18 +315,30 @@ local function navigate(obj, mode, part)
         local limit = time() + 2.5
         while true do
             task.wait(0.1)
-            if blocked or not valid(obj, mode) or body(obj) ~= part
+            if blocked or (tool and tool.Parent ~= bot) or not valid(obj, mode) or body(obj) ~= part
                 or close(obj, part) or (destination - part.Position).Magnitude > 4 then
                 blocked = true
                 break
             end
-            if mode ~= "Fight" and time() >= scan then
+            if time() >= scan then
                 scan = time() + 0.35
-                if threat() then blocked = true break end
+                local danger = threat()
+                if danger and danger ~= obj then blocked = true break end
             end
             local delta = root.Position - point.Position
             if Vector3.new(delta.X, 0, delta.Z).Magnitude < 1.6 and math.abs(delta.Y) < 5 then break end
+            if time() >= probe and point.Action ~= Enum.PathWaypointAction.Jump then
+                probe = time() + 0.2
+                local history = detours[obj] or {origin=root.Position, count=0}
+                if history.count < 2 and avoid(obj, delta) then
+                    history.count += 1
+                    detours[obj] = history
+                    blocked = true
+                    break
+                end
+            end
             if time() >= limit then
+                detours[obj] = nil
                 retry[obj] = time() + 1
                 blocked = true
                 break
@@ -230,20 +365,25 @@ local function step()
         bot:SetAttribute("FarmState", "Idle")
         return
     end
+    local tool, damage, cooldown
+    if mode ~= "Return" then
+        tool, damage, cooldown = equip(mode)
+        if not tool or not valid(obj, mode) then return end
+    end
     bot:SetAttribute("FarmState", mode)
     local part = body(obj)
     if not part or not part:IsA("BasePart") then return end
     if not close(obj, part) then
-        navigate(obj, mode, part)
+        navigate(obj, mode, part, tool)
     elseif mode == "Fight" then
         local enemy = hostile(obj)
-        if enemy and time() >= nextHit then
-            nextHit = time() + 0.8
-            enemy:TakeDamage(15)
+        if enemy and tool.Parent == bot and time() >= nextHit then
+            nextHit = time() + cooldown
+            enemy:TakeDamage(damage)
         end
     elseif mode == "Return" then
         for _, item in bag:GetChildren() do item.Parent = stock end
-    else
+    elseif tool.Parent == bot and not threat() then
         obj.Parent = bag
     end
 end
