@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v31.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- SAR_Hub_v37.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -60,6 +60,12 @@ local DEFAULT_CONFIG = {
     KillAura = false,
     FastSwing = false,          -- Vung vũ khí cận chiến nhanh hơn (giống Fast Reload)
     SwingSpeedBonus = 50,       -- Giảm % hồi chiêu / tăng tốc độ vung vũ khí (10% - 85%)
+    ShotAuraAiEnabled = false,  -- Dòng 1: ShotAura + Ai (tự bắn đầu zombie/mob thoáng tầm nhìn gần nhất)
+    ShotAuraRange = 140,        -- Dòng 2: Phạm vi bắn zombie xa hơn (tương tự tầm ESP)
+    ShotFollowEnabled = false,  -- Mục 3: Đi theo sau người chơi khi vượt mốc khoảng cách
+    ShotFollowDistance = 50,    -- Mục 4: Ngưỡng khoảng cách (ví dụ 50 -> >50 mới bám theo, <=50 tự do né/shot)
+    ShotEvadeEnabled = true,    -- Tự né zombie khi bị áp sát trong vùng nguy hiểm
+    ShotEvadeRadius = 16,       -- Bán kính quét zombie nguy hiểm cần né
     TargetPriority = "Nearest", -- "Nearest" | "LowestHP"
     AutoEquip = false,
     WeaponName = "",
@@ -1222,7 +1228,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v31  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v37  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1611,6 +1617,114 @@ end)
 table.insert(UIRefreshers, function()
     priorityBtn.Text = "Ưu tiên: " .. cfg.TargetPriority
 end)
+
+addSectionHeader(AuraPage, "ShotAura + Ai")
+
+local selectedFollowPlayerName = nil
+local rebuildShotFollowPlayersUI = nil
+
+bindConfigToggle(AuraPage, "ShotAura + Ai", "ShotAuraAiEnabled", function(state)
+    if not state then
+        local _, hrp, hum = getCharacter()
+        if hum and hrp and hum.Parent and not cfg.ShotFollowEnabled then
+            pcall(function() hum:MoveTo(hrp.Position) end)
+        end
+    end
+end)
+
+addStepper(AuraPage, "Phạm vi bắn", "ShotAuraRange", 20, 500, 10, " st")
+
+bindConfigToggle(AuraPage, "Đi theo sau người chơi", "ShotFollowEnabled", function(state)
+    if not state then
+        local _, hrp, hum = getCharacter()
+        if hum and hrp and hum.Parent and not cfg.ShotAuraAiEnabled then
+            pcall(function() hum:MoveTo(hrp.Position) end)
+        end
+    end
+end)
+
+addStepper(AuraPage, "Khoảng cách bám theo người chơi", "ShotFollowDistance", 5, 150, 5, " st")
+bindConfigToggle(AuraPage, "Né zombie chủ động (Trong phạm vi / Bị áp sát)", "ShotEvadeEnabled")
+addStepper(AuraPage, "Tầm cảnh báo né zombie", "ShotEvadeRadius", 6, 40, 2, " st")
+
+addButton(AuraPage, "Reset Players (Quét lại người chơi trong server)", function(btn)
+    if typeof(rebuildShotFollowPlayersUI) == "function" then
+        rebuildShotFollowPlayersUI()
+    end
+    btn.Text = "Đã cập nhật danh sách người chơi!"
+    task.delay(1.2, function()
+        if btn and btn.Parent then
+            btn.Text = "Reset Players (Quét lại người chơi trong server)"
+        end
+    end)
+end)
+
+local shotPlayerFrame = Instance.new("Frame")
+shotPlayerFrame.Size = UDim2.new(1, -8, 0, 96)
+shotPlayerFrame.BackgroundColor3 = Color3.fromRGB(12, 20, 44)
+shotPlayerFrame.Parent = AuraPage
+Instance.new("UICorner", shotPlayerFrame).CornerRadius = UDim.new(0, 8)
+local spStroke = Instance.new("UIStroke")
+spStroke.Color = Color3.fromRGB(56, 189, 248)
+spStroke.Thickness = 1
+spStroke.Parent = shotPlayerFrame
+
+local shotPlayerScroll = Instance.new("ScrollingFrame")
+shotPlayerScroll.Size = UDim2.new(1, -10, 1, -10)
+shotPlayerScroll.Position = UDim2.new(0, 5, 0, 5)
+shotPlayerScroll.BackgroundTransparency = 1
+shotPlayerScroll.ScrollBarThickness = 4
+shotPlayerScroll.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
+shotPlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+shotPlayerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+shotPlayerScroll.Parent = shotPlayerFrame
+
+local shotPlayerLayout = Instance.new("UIListLayout")
+shotPlayerLayout.Padding = UDim.new(0, 4)
+shotPlayerLayout.Parent = shotPlayerScroll
+
+rebuildShotFollowPlayersUI = function()
+    for _, ch in ipairs(shotPlayerScroll:GetChildren()) do
+        if ch:IsA("TextButton") then
+            ch:Destroy()
+        end
+    end
+
+    local foundAny = false
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            foundAny = true
+            local isSel = (selectedFollowPlayerName == plr.Name)
+            local pBtn = Instance.new("TextButton")
+            pBtn.Size = UDim2.new(1, -4, 0, 26)
+            pBtn.BackgroundColor3 = isSel and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(20, 36, 72)
+            pBtn.Text = (isSel and "✓ Đang đi theo: " or "Chọn đi theo: ") .. plr.DisplayName .. " (@" .. plr.Name .. ")"
+            pBtn.TextColor3 = Color3.fromRGB(240, 249, 255)
+            pBtn.Font = Enum.Font.GothamBold
+            pBtn.TextSize = 11
+            pBtn.Parent = shotPlayerScroll
+            Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 6)
+
+            pBtn.MouseButton1Click:Connect(function()
+                selectedFollowPlayerName = plr.Name
+                rebuildShotFollowPlayersUI()
+            end)
+        end
+    end
+
+    if not foundAny then
+        local noPlrBtn = Instance.new("TextButton")
+        noPlrBtn.Size = UDim2.new(1, -4, 0, 26)
+        noPlrBtn.BackgroundColor3 = Color3.fromRGB(20, 36, 72)
+        noPlrBtn.Text = "Chưa có người chơi khác trong server — bấm Reset Players"
+        noPlrBtn.TextColor3 = Color3.fromRGB(186, 230, 253)
+        noPlrBtn.Font = Enum.Font.GothamSemibold
+        noPlrBtn.TextSize = 11
+        noPlrBtn.Parent = shotPlayerScroll
+        Instance.new("UICorner", noPlrBtn).CornerRadius = UDim.new(0, 6)
+    end
+end
+rebuildShotFollowPlayersUI()
 
 
 
@@ -2612,6 +2726,350 @@ getgenv().SAR_RestoreSwingStats = function()
     OriginalSwingValues = setmetatable({}, { __mode = "k" })
 end
 
+-- ============================================================================
+-- SHOTAURA + AI v37 (THRESHOLD FOLLOW + ACTIVE ZOMBIE EVADE + HIGH-ACCURACY SHOT)
+-- ============================================================================
+local PathfindingService = game:GetService("PathfindingService")
+local lastShotAuraFireAt = 0
+local lastFollowPathComputeAt = 0
+local followWaypoints = nil
+local followWpIndex = 2
+local followPathGoalPos = nil
+local currentAimHeadPart = nil
+local currentPredictedAimPos = nil
+
+local function isHostileZombieOrMob(obj)
+    if not obj or not obj:IsA("Model") or obj == LocalPlayer.Character then
+        return false
+    end
+    if Players:GetPlayerFromCharacter(obj) ~= nil or obj:GetAttribute("Player") == true or obj:GetAttribute("Friendly") == true then
+        return false
+    end
+    local lowerName = string.lower(tostring(obj.Name or ""))
+    if string.find(lowerName, "survivor", 1, true) or string.find(lowerName, "friendly", 1, true) then
+        return false
+    end
+    local hum = obj:FindFirstChildOfClass("Humanoid")
+    local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
+    if not hum or hum.Health <= 0 or not root then
+        return false
+    end
+    return true, hum, root
+end
+
+local function collectOtherPlayerChars(myChar)
+    local ignoreList = { myChar, ESPHolderFolder, ZoneVisualsFolder, DroppedItemsFolder }
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            table.insert(ignoreList, plr.Character)
+        end
+    end
+    return ignoreList
+end
+
+-- Kiểm tra tầm nhìn thoáng tới đầu zombie (loại bỏ vật cản/tường và tránh bắn trúng người chơi đứng chắn trước)
+local function hasUnobstructedLineOfSight(char, originPos, targetModel, targetPart)
+    if not char or not originPos or not targetModel or not targetPart then
+        return false
+    end
+    local delta = targetPart.Position - originPos
+    if delta.Magnitude <= 0.25 then
+        return true
+    end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = collectOtherPlayerChars(char)
+
+    local hit = workspace:Raycast(originPos, delta, params)
+    if not hit then
+        return true
+    end
+    if hit.Instance == targetPart or hit.Instance == targetModel or hit.Instance:IsDescendantOf(targetModel) then
+        return true
+    end
+    return false
+end
+
+local function getPredictedHeadPosition(zombieModel, headPart, rootPart)
+    local basePos = headPart.Position
+    local vel = Vector3.zero
+    if rootPart and rootPart:IsA("BasePart") then
+        vel = rootPart.AssemblyLinearVelocity
+    elseif headPart:IsA("BasePart") then
+        vel = headPart.AssemblyLinearVelocity
+    end
+    local horizVel = Vector3.new(vel.X, 0, vel.Z)
+    if horizVel.Magnitude > 1.5 then
+        -- Bù nhẹ theo vận tốc ngang của zombie để tăng độ chính xác khi quái di chuyển
+        basePos = basePos + (horizVel * 0.09)
+    end
+    return basePos
+end
+
+local function findNearestClearZombieHead(char, hrp, maxRange)
+    local bestHead = nil
+    local bestAimPos = nil
+    local bestDist = maxRange
+    local origin = (Camera and Camera.CFrame.Position) or (hrp.Position + Vector3.new(0, 1.8, 0))
+
+    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
+    local container = CharactersFolder or workspace
+
+    for _, obj in ipairs(container:GetChildren()) do
+        local ok, hum, root = isHostileZombieOrMob(obj)
+        if ok and hum.Health > 0 then
+            local head = obj:FindFirstChild("Head")
+            local aimPart = (head and head:IsA("BasePart")) and head or root
+            local dist = (hrp.Position - aimPart.Position).Magnitude
+            if dist <= bestDist then
+                if hasUnobstructedLineOfSight(char, origin, obj, aimPart) then
+                    bestDist = dist
+                    bestHead = aimPart
+                    bestAimPos = getPredictedHeadPosition(obj, aimPart, root)
+                end
+            end
+        end
+    end
+
+    return bestHead, bestAimPos, bestDist
+end
+
+local function getChosenFollowPlayerHRP()
+    if not selectedFollowPlayerName then return nil end
+    local plr = Players:FindFirstChild(selectedFollowPlayerName)
+    if not plr or plr == LocalPlayer or not plr.Character then return nil end
+    local tHRP = plr.Character:FindFirstChild("HumanoidRootPart")
+    local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
+    if not tHRP or not tHRP.Parent or not tHum or tHum.Health <= 0 then return nil end
+    return tHRP, plr.Character
+end
+
+-- Tính vector né zombie chủ động: ưu tiên đẩy lùi/né ngang an toàn (có kiểm tra vật cản & mặt đất) và nghiêng về phía người chơi nếu đang theo dõi
+local function computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
+    CharactersFolder = CharactersFolder or workspace:FindFirstChild("Characters")
+    local container = CharactersFolder or workspace
+
+    local pushVec = Vector3.zero
+    local nearestThreatDist = math.huge
+    local threatCount = 0
+
+    for _, obj in ipairs(container:GetChildren()) do
+        local ok, zHum, zRoot = isHostileZombieOrMob(obj)
+        if ok and zHum.Health > 0 and zRoot then
+            local offset = hrp.Position - zRoot.Position
+            local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+            local dist = flatOffset.Magnitude
+            if dist > 0.01 and dist <= evadeRadius then
+                threatCount = threatCount + 1
+                if dist < nearestThreatDist then
+                    nearestThreatDist = dist
+                end
+                local weight = (evadeRadius - dist) / evadeRadius
+                pushVec = pushVec + (flatOffset.Unit * (weight * weight + 0.35))
+            end
+        end
+    end
+
+    if threatCount == 0 or pushVec.Magnitude < 0.05 then
+        return nil, 0
+    end
+
+    local evadeDir = pushVec.Unit
+    if followHRP then
+        local toFollow = followHRP.Position - hrp.Position
+        local flatFollow = Vector3.new(toFollow.X, 0, toFollow.Z)
+        if flatFollow.Magnitude > 1 then
+            -- Kết hợp hướng né zombie với xu hướng kéo về phía người chơi đang bám theo
+            local blended = (evadeDir * 0.72) + (flatFollow.Unit * 0.28)
+            if blended.Magnitude > 0.05 then
+                evadeDir = blended.Unit
+            end
+        end
+    end
+
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = collectOtherPlayerChars(char)
+
+    local anglesToTry = { 0, 45, -45, 85, -85, 130, -130 }
+    local bestGoal = nil
+    local bestScore = -math.huge
+
+    for _, deg in ipairs(anglesToTry) do
+        local candDir = CFrame.Angles(0, math.rad(deg), 0):VectorToWorldSpace(evadeDir)
+        local stepLen = 5.5
+        local wallHit = workspace:Raycast(hrp.Position + Vector3.new(0, 0.5, 0), candDir * stepLen, rayParams)
+        local clearance = wallHit and wallHit.Distance or stepLen
+
+        if clearance >= 2.8 then
+            local probePos = hrp.Position + (candDir * math.min(stepLen, clearance - 0.5))
+            local groundHit = workspace:Raycast(probePos + Vector3.new(0, 2.0, 0), Vector3.new(0, -6.5, 0), rayParams)
+            local hasSafeGround = groundHit and groundHit.Normal.Y >= 0.68 and groundHit.Material ~= Enum.Material.Water
+
+            if hasSafeGround then
+                local alignScore = evadeDir:Dot(candDir) * 4.0 + (clearance / stepLen) * 2.5
+                if alignScore > bestScore then
+                    bestScore = alignScore
+                    bestGoal = probePos
+                end
+            end
+        end
+    end
+
+    if not bestGoal then
+        hum.Jump = true
+        bestGoal = hrp.Position + (evadeDir * 4.0)
+    elseif nearestThreatDist <= 7.5 and hum:GetState() ~= Enum.HumanoidStateType.Jumping then
+        hum.Jump = true
+    end
+
+    return bestGoal, threatCount
+end
+
+local function triggerHighAccuracyGunShot(tool)
+    if not tool or not tool.Parent then return end
+    pcall(function()
+        tool:Activate()
+    end)
+    pcall(function()
+        VirtualUser:CaptureController()
+        local cx = Camera.ViewportSize.X * 0.5
+        local cy = Camera.ViewportSize.Y * 0.5
+        VirtualUser:Button1Down(Vector2.new(cx, cy))
+        task.wait(0.015)
+        VirtualUser:Button1Up(Vector2.new(cx, cy))
+    end)
+end
+
+-- Khóa tâm mượt & chuẩn xác vào đầu zombie thoáng tầm nhìn gần nhất mỗi frame
+table.insert(Connections, RunService.RenderStepped:Connect(function(dt)
+    if not Running then return end
+    local char, hrp, hum = getCharacter()
+    if not char or not hrp or not hum or hum.Health <= 0 then
+        currentAimHeadPart = nil
+        currentPredictedAimPos = nil
+        return
+    end
+
+    if cfg.ShotAuraAiEnabled then
+        local range = math.max(10, tonumber(cfg.ShotAuraRange) or 140)
+        local headPart, predPos = findNearestClearZombieHead(char, hrp, range)
+        currentAimHeadPart = headPart
+        currentPredictedAimPos = predPos
+
+        if predPos and Camera then
+            local camPos = Camera.CFrame.Position
+            local goalCF = CFrame.lookAt(camPos, predPos)
+            local alpha = math.clamp((dt or 0.016) * 36, 0.2, 1)
+            Camera.CFrame = Camera.CFrame:Lerp(goalCF, alpha)
+        end
+    else
+        currentAimHeadPart = nil
+        currentPredictedAimPos = nil
+    end
+end))
+
+-- Vòng lặp điều khiển: chỉ bám theo người chơi khi vượt mốc khoảng cách; tự do né zombie bên trong mốc; bắn đầu chuẩn & nhanh
+task.spawn(function()
+    while Running do
+        if cfg.ShotAuraAiEnabled or cfg.ShotFollowEnabled then
+            local char, hrp, hum = getCharacter()
+            if char and hrp and hum and hum.Health > 0 then
+                local followHRP, followChar = nil, nil
+                if cfg.ShotFollowEnabled then
+                    followHRP, followChar = getChosenFollowPlayerHRP()
+                end
+
+                local evadeRadius = math.max(4, tonumber(cfg.ShotEvadeRadius) or 16)
+                local evadeGoal, threatCount = nil, 0
+                if cfg.ShotEvadeEnabled then
+                    evadeGoal, threatCount = computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
+                end
+
+                if followHRP then
+                    local thresholdDist = math.max(2, tonumber(cfg.ShotFollowDistance) or 50)
+                    local distToPlayer = (hrp.Position - followHRP.Position).Magnitude
+
+                    -- Chỉ bám theo sau người chơi khi khoảng cách VƯỢT mốc cài đặt (ví dụ > 50)
+                    if distToPlayer > thresholdDist then
+                        local behindPos = followHRP.Position - (followHRP.CFrame.LookVector * math.min(thresholdDist * 0.75, 12))
+                        if evadeGoal then
+                            hum:MoveTo(evadeGoal)
+                        elseif hasUnobstructedLineOfSight(char, hrp.Position + Vector3.new(0, 1.2, 0), followChar, followHRP) then
+                            hum:MoveTo(behindPos)
+                        else
+                            local now = os.clock()
+                            if (now - lastFollowPathComputeAt) >= 0.45 or not followWaypoints
+                                or not followPathGoalPos or (followPathGoalPos - behindPos).Magnitude > 6 then
+                                lastFollowPathComputeAt = now
+                                followPathGoalPos = behindPos
+                                followWpIndex = 2
+
+                                local p = PathfindingService:CreatePath({
+                                    AgentRadius = 2.0,
+                                    AgentHeight = 5.0,
+                                    AgentCanJump = true,
+                                    WaypointSpacing = 4.0,
+                                })
+                                local ok = pcall(function() p:ComputeAsync(hrp.Position, behindPos) end)
+                                if ok and p.Status == Enum.PathStatus.Success then
+                                    followWaypoints = p:GetWaypoints()
+                                else
+                                    followWaypoints = nil
+                                end
+                                pcall(function() p:Destroy() end)
+                            end
+
+                            if followWaypoints and followWpIndex <= #followWaypoints then
+                                local wp = followWaypoints[followWpIndex]
+                                if wp.Action == Enum.PathWaypointAction.Jump then
+                                    hum.Jump = true
+                                end
+                                hum:MoveTo(wp.Position)
+                                local flatD = Vector3.new(hrp.Position.X - wp.Position.X, 0, hrp.Position.Z - wp.Position.Z).Magnitude
+                                if flatD < 2.4 then
+                                    followWpIndex = followWpIndex + 1
+                                end
+                            else
+                                hum:MoveTo(behindPos)
+                            end
+                        end
+                    else
+                        -- Đang trong phạm vi ngưỡng (<= mốc): chỉ né zombie nếu có nguy hiểm áp sát, không ép chạy dí theo người chơi
+                        if evadeGoal then
+                            hum:MoveTo(evadeGoal)
+                        end
+                    end
+                elseif evadeGoal then
+                    -- Không bám theo người chơi (hoặc đang bật ShotAura + Ai độc lập): tự do né zombie khi có áp sát
+                    hum:MoveTo(evadeGoal)
+                end
+
+                if cfg.ShotAuraAiEnabled then
+                    local range = math.max(10, tonumber(cfg.ShotAuraRange) or 140)
+                    local headPart, predPos = findNearestClearZombieHead(char, hrp, range)
+                    local equippedTool = char:FindFirstChildOfClass("Tool")
+
+                    if headPart and predPos and equippedTool and not isMeleeWeapon(equippedTool) and Camera then
+                        local camLook = Camera.CFrame.LookVector
+                        local toAim = (predPos - Camera.CFrame.Position)
+                        if toAim.Magnitude > 0.1 then
+                            local aimDot = camLook:Dot(toAim.Unit)
+                            -- Chỉ bắn khi tâm ngắm đã gần khớp đầu zombie (độ lệch nhỏ) để tăng độ chuẩn xác & giảm bắn trượt
+                            if aimDot >= 0.965 and (os.clock() - lastShotAuraFireAt) >= 0.09 then
+                                lastShotAuraFireAt = os.clock()
+                                triggerHighAccuracyGunShot(equippedTool)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.04)
+    end
+end)
+
 -- // DỌN DẸP //
 local function cleanup()
     Running = false
@@ -2651,4 +3109,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v31] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v37] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
