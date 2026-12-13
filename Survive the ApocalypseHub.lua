@@ -1,5 +1,5 @@
--- ============================================================================
--- SAR_Hub_v38.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+\-- ============================================================================
+-- SAR_Hub_v40.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -635,7 +635,7 @@ local function isPositionInAnyZone(pos)
     return false
 end
 
--- // LIGHTING //
+-- // LIGHTING (KHÓA CỨNG FULLBRIGHT & REMOVE FOG CHỐNG GAME RESET THỜI TIẾT / NGÀY ĐÊM) //
 local OriginalLighting = {
     Captured = false,
     Ambient = Lighting.Ambient,
@@ -643,10 +643,14 @@ local OriginalLighting = {
     Brightness = Lighting.Brightness,
     GlobalShadows = Lighting.GlobalShadows,
     ClockTime = Lighting.ClockTime,
+    ExposureCompensation = Lighting.ExposureCompensation,
+    ColorShift_Top = Lighting.ColorShift_Top,
+    ColorShift_Bottom = Lighting.ColorShift_Bottom,
     FogStart = Lighting.FogStart,
     FogEnd = Lighting.FogEnd,
     FogColor = Lighting.FogColor,
     AtmosphereData = {},
+    ColorCorrectionData = {},
 }
 
 local function captureOriginalLighting()
@@ -657,75 +661,199 @@ local function captureOriginalLighting()
     OriginalLighting.Brightness = Lighting.Brightness
     OriginalLighting.GlobalShadows = Lighting.GlobalShadows
     OriginalLighting.ClockTime = Lighting.ClockTime
+    OriginalLighting.ExposureCompensation = Lighting.ExposureCompensation
+    OriginalLighting.ColorShift_Top = Lighting.ColorShift_Top
+    OriginalLighting.ColorShift_Bottom = Lighting.ColorShift_Bottom
     OriginalLighting.FogStart = Lighting.FogStart
     OriginalLighting.FogEnd = Lighting.FogEnd
     OriginalLighting.FogColor = Lighting.FogColor
 
     for _, inst in ipairs(Lighting:GetDescendants()) do
         if inst:IsA("Atmosphere") then
-            table.insert(OriginalLighting.AtmosphereData, {
-                Instance = inst,
+            OriginalLighting.AtmosphereData[inst] = {
                 Density = inst.Density,
                 Offset = inst.Offset,
                 Haze = inst.Haze,
                 Glare = inst.Glare,
-            })
+            }
+        elseif inst:IsA("ColorCorrectionEffect") then
+            OriginalLighting.ColorCorrectionData[inst] = {
+                Brightness = inst.Brightness,
+                Contrast = inst.Contrast,
+                TintColor = inst.TintColor,
+            }
         end
     end
 end
 
 captureOriginalLighting()
 
+local isApplyingLightingGuard = false
+
+local function enforceFullbrightNow()
+    if isApplyingLightingGuard then return end
+    isApplyingLightingGuard = true
+    pcall(function()
+        Lighting.Ambient = Color3.fromRGB(215, 215, 215)
+        Lighting.OutdoorAmbient = Color3.fromRGB(220, 220, 220)
+        Lighting.Brightness = 2.2
+        Lighting.GlobalShadows = false
+        Lighting.ClockTime = 14
+        Lighting.ExposureCompensation = 0.15
+        Lighting.ColorShift_Top = Color3.fromRGB(0, 0, 0)
+        Lighting.ColorShift_Bottom = Color3.fromRGB(0, 0, 0)
+
+        for _, inst in ipairs(Lighting:GetDescendants()) do
+            if inst:IsA("ColorCorrectionEffect") then
+                if OriginalLighting.ColorCorrectionData[inst] == nil then
+                    OriginalLighting.ColorCorrectionData[inst] = {
+                        Brightness = inst.Brightness,
+                        Contrast = inst.Contrast,
+                        TintColor = inst.TintColor,
+                    }
+                end
+                if inst.Brightness < 0 then
+                    inst.Brightness = 0
+                end
+                inst.TintColor = Color3.fromRGB(255, 255, 255)
+            end
+        end
+    end)
+    isApplyingLightingGuard = false
+end
+
 local function applyFullbright(enabled)
     if enabled then
-        Lighting.Ambient = Color3.fromRGB(200, 200, 200)
-        Lighting.OutdoorAmbient = Color3.fromRGB(210, 210, 210)
-        Lighting.Brightness = 2
-        Lighting.GlobalShadows = false
+        enforceFullbrightNow()
     else
-        Lighting.Ambient = OriginalLighting.Ambient
-        Lighting.OutdoorAmbient = OriginalLighting.OutdoorAmbient
-        Lighting.Brightness = OriginalLighting.Brightness
-        Lighting.GlobalShadows = OriginalLighting.GlobalShadows
+        isApplyingLightingGuard = true
+        pcall(function()
+            Lighting.Ambient = OriginalLighting.Ambient
+            Lighting.OutdoorAmbient = OriginalLighting.OutdoorAmbient
+            Lighting.Brightness = OriginalLighting.Brightness
+            Lighting.GlobalShadows = OriginalLighting.GlobalShadows
+            Lighting.ClockTime = OriginalLighting.ClockTime
+            Lighting.ExposureCompensation = OriginalLighting.ExposureCompensation
+            Lighting.ColorShift_Top = OriginalLighting.ColorShift_Top
+            Lighting.ColorShift_Bottom = OriginalLighting.ColorShift_Bottom
+
+            for inst, saved in pairs(OriginalLighting.ColorCorrectionData) do
+                if inst and inst.Parent then
+                    inst.Brightness = saved.Brightness
+                    inst.Contrast = saved.Contrast
+                    inst.TintColor = saved.TintColor
+                end
+            end
+        end)
+        isApplyingLightingGuard = false
     end
+end
+
+local function enforceRemoveFogNow()
+    if isApplyingLightingGuard then return end
+    isApplyingLightingGuard = true
+    pcall(function()
+        Lighting.FogStart = 1e6
+        Lighting.FogEnd = 1e6
+
+        for _, inst in ipairs(Lighting:GetDescendants()) do
+            if inst:IsA("Atmosphere") then
+                if OriginalLighting.AtmosphereData[inst] == nil then
+                    OriginalLighting.AtmosphereData[inst] = {
+                        Density = inst.Density,
+                        Offset = inst.Offset,
+                        Haze = inst.Haze,
+                        Glare = inst.Glare,
+                    }
+                end
+                inst.Density = 0
+                inst.Haze = 0
+                inst.Glare = 0
+            elseif inst:IsA("Clouds") then
+                inst.Cover = 0
+                inst.Density = 0
+            end
+        end
+    end)
+    isApplyingLightingGuard = false
 end
 
 local function applyRemoveFog(removed)
     if removed then
-        Lighting.FogStart = 1e6
-        Lighting.FogEnd = 1e6
-        for _, item in ipairs(OriginalLighting.AtmosphereData) do
-            if item.Instance and item.Instance.Parent then
-                pcall(function()
-                    item.Instance.Density = 0
-                    item.Instance.Haze = 0
-                end)
-            end
-        end
-        for _, inst in ipairs(Lighting:GetDescendants()) do
-            if inst:IsA("Atmosphere") then
-                pcall(function()
-                    inst.Density = 0
-                    inst.Haze = 0
-                end)
-            end
-        end
+        enforceRemoveFogNow()
     else
-        Lighting.FogStart = OriginalLighting.FogStart
-        Lighting.FogEnd = OriginalLighting.FogEnd
-        Lighting.FogColor = OriginalLighting.FogColor
-        for _, item in ipairs(OriginalLighting.AtmosphereData) do
-            if item.Instance and item.Instance.Parent then
-                pcall(function()
-                    item.Instance.Density = item.Density
-                    item.Instance.Offset = item.Offset
-                    item.Instance.Haze = item.Haze
-                    item.Instance.Glare = item.Glare
-                end)
+        isApplyingLightingGuard = true
+        pcall(function()
+            Lighting.FogStart = OriginalLighting.FogStart
+            Lighting.FogEnd = OriginalLighting.FogEnd
+            Lighting.FogColor = OriginalLighting.FogColor
+
+            for inst, saved in pairs(OriginalLighting.AtmosphereData) do
+                if inst and inst.Parent then
+                    inst.Density = saved.Density
+                    inst.Offset = saved.Offset
+                    inst.Haze = saved.Haze
+                    inst.Glare = saved.Glare
+                end
             end
-        end
+        end)
+        isApplyingLightingGuard = false
     end
 end
+
+-- Bắt sự kiện ngay lập tức mỗi khi game đổi thời tiết / chu kỳ ngày đêm / hiệu ứng sương mù
+table.insert(Connections, Lighting.Changed:Connect(function()
+    if not Running or isApplyingLightingGuard then return end
+    if cfg.Fullbright then
+        enforceFullbrightNow()
+    end
+    if cfg.RemoveFog then
+        enforceRemoveFogNow()
+    end
+end))
+
+local function hookLightingEffectGuard(inst)
+    if not inst then return end
+    if inst:IsA("Atmosphere") or inst:IsA("ColorCorrectionEffect") or inst:IsA("Clouds") then
+        table.insert(Connections, inst.Changed:Connect(function()
+            if not Running or isApplyingLightingGuard then return end
+            if cfg.Fullbright and inst:IsA("ColorCorrectionEffect") then
+                enforceFullbrightNow()
+            end
+            if cfg.RemoveFog and (inst:IsA("Atmosphere") or inst:IsA("Clouds")) then
+                enforceRemoveFogNow()
+            end
+        end))
+    end
+end
+
+for _, desc in ipairs(Lighting:GetDescendants()) do
+    hookLightingEffectGuard(desc)
+end
+
+table.insert(Connections, Lighting.DescendantAdded:Connect(function(desc)
+    if not Running then return end
+    hookLightingEffectGuard(desc)
+    if cfg.Fullbright then
+        enforceFullbrightNow()
+    end
+    if cfg.RemoveFog then
+        enforceRemoveFogNow()
+    end
+end))
+
+-- Vòng kiểm tra định kỳ mỗi 0.35s đề phòng game Tween mượt thông số thời tiết mà không bắn sự kiện rõ
+task.spawn(function()
+    while Running do
+        if cfg.Fullbright then
+            enforceFullbrightNow()
+        end
+        if cfg.RemoveFog then
+            enforceRemoveFogNow()
+        end
+        task.wait(0.35)
+    end
+end)
 
 if cfg.Fullbright then pcall(applyFullbright, true) end
 if cfg.RemoveFog then pcall(applyRemoveFog, true) end
@@ -1229,7 +1357,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v38  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v40  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -2729,7 +2857,7 @@ getgenv().SAR_RestoreSwingStats = function()
 end
 
 -- ============================================================================
--- SHOTAURA + AI v38 (SPAM JUMP EVADE + BURROW BODY SHOT + MOVE CERTAINTY GATE)
+-- SHOTAURA + AI v39 (SPAM JUMP EVADE + BURROW BODY SHOT + ANTI-STUCK FENCE/WALL)
 -- ============================================================================
 local PathfindingService = game:GetService("PathfindingService")
 local lastShotAuraFireAt = 0
@@ -2739,6 +2867,12 @@ local followWaypoints = nil
 local followWpIndex = 2
 local followPathGoalPos = nil
 local zombieFirstSeenAt = setmetatable({}, { __mode = "k" })
+
+-- Bộ theo dõi chống kẹt hàng rào / tường khi bám theo người chơi (kể cả khi người chơi bunny)
+local stuckCheckOrigin = nil
+local stuckCheckAt = 0
+local unstuckSidestepDir = nil
+local unstuckUntil = 0
 
 local function isHostileZombieOrMob(obj)
     if not obj or not obj:IsA("Model") or obj == LocalPlayer.Character then
@@ -2759,7 +2893,6 @@ local function isHostileZombieOrMob(obj)
     return true, hum, root
 end
 
--- Nhận diện zombie mới spawn hoặc đang chui từ dưới đất lên
 local function isBurrowingOrFreshSpawn(obj, rootPart)
     if not obj or not rootPart then return false end
     local now = os.clock()
@@ -2772,7 +2905,6 @@ local function isBurrowingOrFreshSpawn(obj, rootPart)
     end
 
     local vel = rootPart.AssemblyLinearVelocity
-    -- Đang trồi/chui lên theo phương thẳng đứng hoặc còn nằm sát mặt đất
     if vel.Y > 3.5 then
         return true
     end
@@ -2849,7 +2981,6 @@ local function getPredictedAimPosition(zombieModel, aimPart, rootPart, isBurrowS
     return basePos
 end
 
--- Trả về: aimPart, aimPos, dist, isBurrowSpawn
 local function findNearestClearZombieTarget(char, hrp, maxRange)
     local bestPart = nil
     local bestAimPos = nil
@@ -2895,6 +3026,45 @@ local function getChosenFollowPlayerHRP()
     local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
     if not tHRP or not tHRP.Parent or not tHum or tHum.Health <= 0 then return nil end
     return tHRP, plr.Character
+end
+
+-- Tìm hướng lách ngang/chéo thoáng nhất để thoát khỏi hàng rào hoặc bức tường khi bị chặn
+local function findUnstuckSidestepDir(char, hrp, towardPos)
+    local toGoal = towardPos - hrp.Position
+    local flatGoal = Vector3.new(toGoal.X, 0, toGoal.Z)
+    local baseDir = (flatGoal.Magnitude > 0.2) and flatGoal.Unit or hrp.CFrame.LookVector
+
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = collectOtherPlayerChars(char)
+
+    local angles = { 75, -75, 115, -115, 40, -40, 160, -160 }
+    local bestDir = nil
+    local bestScore = -math.huge
+
+    for _, deg in ipairs(angles) do
+        local dir = CFrame.Angles(0, math.rad(deg), 0):VectorToWorldSpace(baseDir)
+        local rLow = workspace:Raycast(hrp.Position - Vector3.new(0, 0.8, 0), dir * 6.5, rayParams)
+        local rMid = workspace:Raycast(hrp.Position + Vector3.new(0, 0.6, 0), dir * 6.5, rayParams)
+        local clearLow = rLow and rLow.Distance or 6.5
+        local clearMid = rMid and rMid.Distance or 6.5
+        local clearance = math.min(clearLow, clearMid)
+
+        if clearance >= 2.6 then
+            local probe = hrp.Position + (dir * math.min(6.0, clearance - 0.5))
+            local ground = workspace:Raycast(probe + Vector3.new(0, 2.0, 0), Vector3.new(0, -6.5, 0), rayParams)
+            local safeGround = ground and ground.Normal.Y >= 0.68 and ground.Material ~= Enum.Material.Water
+            if safeGround then
+                local score = clearance * 3.0 + (baseDir:Dot(dir) * 1.5)
+                if score > bestScore then
+                    bestScore = score
+                    bestDir = dir
+                end
+            end
+        end
+    end
+
+    return bestDir or CFrame.Angles(0, math.rad(90), 0):VectorToWorldSpace(baseDir)
 end
 
 local function computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
@@ -2971,7 +3141,6 @@ local function computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
         bestGoal = hrp.Position + (evadeDir * 4.0)
     end
 
-    -- Spam nhảy liên tục khi bật ShotSpamJump và zombie áp sát
     if cfg.ShotSpamJump and (os.clock() - lastSpamJumpAt) >= 0.24 then
         lastSpamJumpAt = os.clock()
         hum.Jump = true
@@ -2996,7 +3165,6 @@ local function triggerHighAccuracyGunShot(tool)
     end)
 end
 
--- Khóa tâm mượt vào đầu zombie thường hoặc thân zombie mới spawn / đang chui từ đất lên
 table.insert(Connections, RunService.RenderStepped:Connect(function(dt)
     if not Running then return end
     local char, hrp, hum = getCharacter()
@@ -3019,6 +3187,7 @@ task.spawn(function()
         if cfg.ShotAuraAiEnabled or cfg.ShotFollowEnabled then
             local char, hrp, hum = getCharacter()
             if char and hrp and hum and hum.Health > 0 then
+                local now = os.clock()
                 local followHRP, followChar = nil, nil
                 if cfg.ShotFollowEnabled then
                     followHRP, followChar = getChosenFollowPlayerHRP()
@@ -3036,12 +3205,32 @@ task.spawn(function()
 
                     if distToPlayer > thresholdDist then
                         local behindPos = followHRP.Position - (followHRP.CFrame.LookVector * math.min(thresholdDist * 0.75, 12))
+
+                        -- Phát hiện bị kẹt vào hàng rào hoặc bức tường khi đang bám theo (kể cả lúc người chơi bunny)
+                        if not stuckCheckOrigin or (now - stuckCheckAt) >= 0.55 then
+                            if stuckCheckOrigin and (hrp.Position - stuckCheckOrigin).Magnitude < 2.2 then
+                                unstuckSidestepDir = findUnstuckSidestepDir(char, hrp, behindPos)
+                                unstuckUntil = now + 1.15
+                                followWaypoints = nil
+                                lastFollowPathComputeAt = 0
+                                hum.Jump = true
+                                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+                            end
+                            stuckCheckOrigin = hrp.Position
+                            stuckCheckAt = now
+                        end
+
                         if evadeGoal then
                             hum:MoveTo(evadeGoal)
+                        elseif now < unstuckUntil and unstuckSidestepDir then
+                            if (now - lastSpamJumpAt) >= 0.28 then
+                                lastSpamJumpAt = now
+                                hum.Jump = true
+                            end
+                            hum:MoveTo(hrp.Position + (unstuckSidestepDir * 6.0))
                         elseif hasUnobstructedLineOfSight(char, hrp.Position + Vector3.new(0, 1.2, 0), followChar, followHRP) then
                             hum:MoveTo(behindPos)
                         else
-                            local now = os.clock()
                             if (now - lastFollowPathComputeAt) >= 0.45 or not followWaypoints
                                 or not followPathGoalPos or (followPathGoalPos - behindPos).Magnitude > 6 then
                                 lastFollowPathComputeAt = now
@@ -3077,11 +3266,18 @@ task.spawn(function()
                                 hum:MoveTo(behindPos)
                             end
                         end
-                    elseif evadeGoal then
+                    else
+                        stuckCheckOrigin = hrp.Position
+                        stuckCheckAt = now
+                        if evadeGoal then
+                            hum:MoveTo(evadeGoal)
+                        end
+                    end
+                else
+                    stuckCheckOrigin = nil
+                    if evadeGoal then
                         hum:MoveTo(evadeGoal)
                     end
-                elseif evadeGoal then
-                    hum:MoveTo(evadeGoal)
                 end
 
                 if cfg.ShotAuraAiEnabled then
@@ -3095,9 +3291,6 @@ task.spawn(function()
                         if toAim.Magnitude > 0.1 then
                             local aimDot = camLook:Dot(toAim.Unit)
                             local isMoving = (hum.MoveDirection.Magnitude > 0.08) or (hrp.AssemblyLinearVelocity.Magnitude > 2.5)
-
-                            -- Đứng im giữ độ chính xác cao (0.962); khi di chuyển siết ngưỡng chắc chắn trúng (0.988) để đỡ tốn đạn
-                            -- Riêng zombie mới spawn / chui từ đất lên cho bắn trúng thân/chỗ bất kỳ dễ hơn (0.945)
                             local requiredDot = isBurrowSpawn and 0.945 or (isMoving and 0.988 or 0.962)
                             local minFireInterval = isMoving and 0.14 or 0.09
 
@@ -3109,6 +3302,8 @@ task.spawn(function()
                     end
                 end
             end
+        else
+            stuckCheckOrigin = nil
         end
         task.wait(0.04)
     end
@@ -3153,4 +3348,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v38] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v40] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
