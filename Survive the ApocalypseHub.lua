@@ -1,5 +1,5 @@
-\-- ============================================================================
--- SAR_Hub_v40.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- ============================================================================
+-- SAR_Hub_v42.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -64,6 +64,7 @@ local DEFAULT_CONFIG = {
     ShotAuraRange = 140,        -- Dòng 2: Phạm vi bắn zombie xa hơn (tương tự tầm ESP)
     ShotFollowEnabled = false,  -- Mục 3: Đi theo sau người chơi khi vượt mốc khoảng cách
     ShotFollowDistance = 50,    -- Mục 4: Ngưỡng khoảng cách (ví dụ 50 -> >50 mới bám theo, <=50 tự do né/shot)
+    ShotStopToShoot = true,     -- Dừng lại để bắn khi thấy zombie trong tầm ngắm, hết quái mới quay lại bám player
     ShotEvadeEnabled = true,    -- Tự né zombie khi bị áp sát trong vùng nguy hiểm
     ShotEvadeRadius = 16,       -- Bán kính quét zombie nguy hiểm cần né
     ShotSpamJump = true,        -- Spam nhảy liên tục khi né zombie áp sát
@@ -1357,7 +1358,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v40  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v42  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1773,6 +1774,7 @@ bindConfigToggle(AuraPage, "Đi theo sau người chơi", "ShotFollowEnabled", f
 end)
 
 addStepper(AuraPage, "Khoảng cách bám theo người chơi", "ShotFollowDistance", 5, 150, 5, " st")
+bindConfigToggle(AuraPage, "Dừng lại để bắn zombie (Tăng chuẩn xác, hết quái mới đi tiếp)", "ShotStopToShoot")
 bindConfigToggle(AuraPage, "Né zombie chủ động (Trong phạm vi / Bị áp sát)", "ShotEvadeEnabled")
 bindConfigToggle(AuraPage, "Spam nhảy liên tục khi né zombie áp sát", "ShotSpamJump")
 addStepper(AuraPage, "Tầm cảnh báo né zombie", "ShotEvadeRadius", 6, 40, 2, " st")
@@ -2857,22 +2859,36 @@ getgenv().SAR_RestoreSwingStats = function()
 end
 
 -- ============================================================================
--- SHOTAURA + AI v39 (SPAM JUMP EVADE + BURROW BODY SHOT + ANTI-STUCK FENCE/WALL)
+-- SHOTAURA + AI v42 (GROUNDED BUNNY JUMP EVADE + SMART BLOCKCAST PATHFINDING)
 -- ============================================================================
 local PathfindingService = game:GetService("PathfindingService")
 local lastShotAuraFireAt = 0
-local lastSpamJumpAt = 0
 local lastFollowPathComputeAt = 0
 local followWaypoints = nil
 local followWpIndex = 2
 local followPathGoalPos = nil
 local zombieFirstSeenAt = setmetatable({}, { __mode = "k" })
 
--- Bộ theo dõi chống kẹt hàng rào / tường khi bám theo người chơi (kể cả khi người chơi bunny)
 local stuckCheckOrigin = nil
 local stuckCheckAt = 0
 local unstuckSidestepDir = nil
 local unstuckUntil = 0
+
+-- Chỉ nhảy theo cơ chế mặc định (Bunny Hop): chỉ kích hoạt hum.Jump = true khi nhân vật ĐANG CHẠM ĐẤT
+local function triggerGroundedJump(hum)
+    if not hum or not hum.Parent then return false end
+    if hum.FloorMaterial == Enum.Material.Air then
+        return false
+    end
+    local st = hum:GetState()
+    if st == Enum.HumanoidStateType.Running
+        or st == Enum.HumanoidStateType.RunningNoPhysics
+        or st == Enum.HumanoidStateType.Landed then
+        hum.Jump = true
+        return true
+    end
+    return false
+end
 
 local function isHostileZombieOrMob(obj)
     if not obj or not obj:IsA("Model") or obj == LocalPlayer.Character then
@@ -2953,6 +2969,27 @@ local function hasUnobstructedLineOfSight(char, originPos, targetModel, targetPa
     return false
 end
 
+-- Kiểm tra hành lang di chuyển theo thể tích thân người (Blockcast) để không bị đánh lừa bởi rào lưới/vách lều
+local function hasClearWalkCorridor(char, fromPos, toPos)
+    if not char or not fromPos or not toPos then return false end
+    local flatDelta = Vector3.new(toPos.X - fromPos.X, 0, toPos.Z - fromPos.Z)
+    local dist = flatDelta.Magnitude
+    if dist < 1.5 then return true end
+    if dist > 38 then return false end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = collectOtherPlayerChars(char)
+
+    local boxCF = CFrame.lookAt(fromPos + Vector3.new(0, 0.3, 0), Vector3.new(toPos.X, fromPos.Y + 0.3, toPos.Z))
+    local boxSize = Vector3.new(2.4, 3.2, 0.5)
+    local hit = workspace:Blockcast(boxCF, boxSize, flatDelta, params)
+    if hit then
+        return false
+    end
+    return true
+end
+
 local function getBodyAimPart(zombieModel, rootPart)
     local torso = zombieModel:FindFirstChild("Torso") or zombieModel:FindFirstChild("UpperTorso")
     if torso and torso:IsA("BasePart") then
@@ -3028,7 +3065,38 @@ local function getChosenFollowPlayerHRP()
     return tHRP, plr.Character
 end
 
--- Tìm hướng lách ngang/chéo thoáng nhất để thoát khỏi hàng rào hoặc bức tường khi bị chặn
+-- Tìm điểm đứng khả thi quanh người chơi mục tiêu (tránh điểm sau lưng rơi vào tường/ngoài rào)
+local function resolveReachableAnchorNearPlayer(char, targetHRP, desiredOffset)
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = collectOtherPlayerChars(char)
+
+    local backDir = -targetHRP.CFrame.LookVector
+    local flatBack = Vector3.new(backDir.X, 0, backDir.Z)
+    if flatBack.Magnitude < 0.1 then
+        flatBack = Vector3.new(0, 0, 1)
+    else
+        flatBack = flatBack.Unit
+    end
+
+    local candidateAngles = { 0, 40, -40, 85, -85, 135, -135, 180 }
+    local radius = math.clamp(desiredOffset, 3.5, 9.0)
+
+    for _, deg in ipairs(candidateAngles) do
+        local dir = CFrame.Angles(0, math.rad(deg), 0):VectorToWorldSpace(flatBack)
+        local wallCheck = workspace:Raycast(targetHRP.Position, dir * radius, rayParams)
+        if not wallCheck then
+            local candPos = targetHRP.Position + (dir * radius)
+            local floorRay = workspace:Raycast(candPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.0, 0), rayParams)
+            if floorRay and floorRay.Normal.Y >= 0.68 and floorRay.Material ~= Enum.Material.Water then
+                return Vector3.new(candPos.X, floorRay.Position.Y + 2.5, candPos.Z)
+            end
+        end
+    end
+
+    return targetHRP.Position
+end
+
 local function findUnstuckSidestepDir(char, hrp, towardPos)
     local toGoal = towardPos - hrp.Position
     local flatGoal = Vector3.new(toGoal.X, 0, toGoal.Z)
@@ -3038,7 +3106,7 @@ local function findUnstuckSidestepDir(char, hrp, towardPos)
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
     rayParams.FilterDescendantsInstances = collectOtherPlayerChars(char)
 
-    local angles = { 75, -75, 115, -115, 40, -40, 160, -160 }
+    local angles = { 80, -80, 120, -120, 45, -45, 160, -160 }
     local bestDir = nil
     local bestScore = -math.huge
 
@@ -3072,7 +3140,6 @@ local function computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
     local container = CharactersFolder or workspace
 
     local pushVec = Vector3.zero
-    local nearestThreatDist = math.huge
     local threatCount = 0
 
     for _, obj in ipairs(container:GetChildren()) do
@@ -3083,9 +3150,6 @@ local function computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
             local dist = flatOffset.Magnitude
             if dist > 0.01 and dist <= evadeRadius then
                 threatCount = threatCount + 1
-                if dist < nearestThreatDist then
-                    nearestThreatDist = dist
-                end
                 local weight = (evadeRadius - dist) / evadeRadius
                 pushVec = pushVec + (flatOffset.Unit * (weight * weight + 0.35))
             end
@@ -3141,10 +3205,9 @@ local function computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
         bestGoal = hrp.Position + (evadeDir * 4.0)
     end
 
-    if cfg.ShotSpamJump and (os.clock() - lastSpamJumpAt) >= 0.24 then
-        lastSpamJumpAt = os.clock()
-        hum.Jump = true
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+    -- Nhảy liên tục theo kiểu Bunny Hop mặc định: chỉ nhảy đúng lúc chạm đất, KHÔNG nhảy giữa không trung như Inf Jump
+    if cfg.ShotSpamJump then
+        triggerGroundedJump(hum)
     end
 
     return bestGoal, threatCount
@@ -3183,14 +3246,22 @@ table.insert(Connections, RunService.RenderStepped:Connect(function(dt)
 end))
 
 task.spawn(function()
+    local wasStoppedForCombat = false
+
     while Running do
         if cfg.ShotAuraAiEnabled or cfg.ShotFollowEnabled then
             local char, hrp, hum = getCharacter()
             if char and hrp and hum and hum.Health > 0 then
                 local now = os.clock()
-                local followHRP, followChar = nil, nil
+                local followHRP = nil
                 if cfg.ShotFollowEnabled then
-                    followHRP, followChar = getChosenFollowPlayerHRP()
+                    followHRP = getChosenFollowPlayerHRP()
+                end
+
+                local range = math.max(10, tonumber(cfg.ShotAuraRange) or 140)
+                local aimPart, predPos, _, isBurrowSpawn = nil, nil, math.huge, false
+                if cfg.ShotAuraAiEnabled then
+                    aimPart, predPos, _, isBurrowSpawn = findNearestClearZombieTarget(char, hrp, range)
                 end
 
                 local evadeRadius = math.max(4, tonumber(cfg.ShotEvadeRadius) or 16)
@@ -3199,51 +3270,67 @@ task.spawn(function()
                     evadeGoal = computeZombieEvasionMove(char, hrp, hum, evadeRadius, followHRP)
                 end
 
-                if followHRP then
+                local hasClearTargetInRange = (cfg.ShotAuraAiEnabled and aimPart ~= nil and predPos ~= nil)
+                local shouldHaltToShoot = (cfg.ShotStopToShoot and hasClearTargetInRange and evadeGoal == nil)
+
+                -- Tầng 1: Zombie áp sát -> Lùi/né ngang + nhảy kiểu Bunny Hop mặc định (chỉ nhảy khi chạm đất)
+                if evadeGoal then
+                    wasStoppedForCombat = false
+                    stuckCheckOrigin = hrp.Position
+                    stuckCheckAt = now
+                    hum:MoveTo(evadeGoal)
+
+                -- Tầng 2: Thấy zombie trong tầm bắn -> Dừng lại đứng yên bắn để giữ độ chuẩn xác ~90%
+                elseif shouldHaltToShoot then
+                    if not wasStoppedForCombat then
+                        wasStoppedForCombat = true
+                        pcall(function() hum:MoveTo(hrp.Position) end)
+                    end
+                    stuckCheckOrigin = hrp.Position
+                    stuckCheckAt = now
+
+                -- Tầng 3: Không còn zombie trong tầm ngắm -> Tìm đường về phía người chơi (Blockcast + Waypoint + Anchor khả thi)
+                elseif followHRP then
+                    wasStoppedForCombat = false
                     local thresholdDist = math.max(2, tonumber(cfg.ShotFollowDistance) or 50)
                     local distToPlayer = (hrp.Position - followHRP.Position).Magnitude
 
                     if distToPlayer > thresholdDist then
-                        local behindPos = followHRP.Position - (followHRP.CFrame.LookVector * math.min(thresholdDist * 0.75, 12))
+                        local goalAnchor = resolveReachableAnchorNearPlayer(char, followHRP, math.min(thresholdDist * 0.65, 8))
 
-                        -- Phát hiện bị kẹt vào hàng rào hoặc bức tường khi đang bám theo (kể cả lúc người chơi bunny)
-                        if not stuckCheckOrigin or (now - stuckCheckAt) >= 0.55 then
-                            if stuckCheckOrigin and (hrp.Position - stuckCheckOrigin).Magnitude < 2.2 then
-                                unstuckSidestepDir = findUnstuckSidestepDir(char, hrp, behindPos)
-                                unstuckUntil = now + 1.15
+                        -- Chỉ kích hoạt lách thoát khi thật sự kẹt mép rào/cửa suốt 0.85s
+                        if not stuckCheckOrigin or (now - stuckCheckAt) >= 0.85 then
+                            if stuckCheckOrigin and (hrp.Position - stuckCheckOrigin).Magnitude < 1.8 then
+                                unstuckSidestepDir = findUnstuckSidestepDir(char, hrp, goalAnchor)
+                                unstuckUntil = now + 0.9
                                 followWaypoints = nil
                                 lastFollowPathComputeAt = 0
-                                hum.Jump = true
-                                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+                                triggerGroundedJump(hum)
                             end
                             stuckCheckOrigin = hrp.Position
                             stuckCheckAt = now
                         end
 
-                        if evadeGoal then
-                            hum:MoveTo(evadeGoal)
-                        elseif now < unstuckUntil and unstuckSidestepDir then
-                            if (now - lastSpamJumpAt) >= 0.28 then
-                                lastSpamJumpAt = now
-                                hum.Jump = true
-                            end
+                        if now < unstuckUntil and unstuckSidestepDir then
+                            triggerGroundedJump(hum)
                             hum:MoveTo(hrp.Position + (unstuckSidestepDir * 6.0))
-                        elseif hasUnobstructedLineOfSight(char, hrp.Position + Vector3.new(0, 1.2, 0), followChar, followHRP) then
-                            hum:MoveTo(behindPos)
+                        elseif hasClearWalkCorridor(char, hrp.Position, goalAnchor) then
+                            followWaypoints = nil
+                            hum:MoveTo(goalAnchor)
                         else
-                            if (now - lastFollowPathComputeAt) >= 0.45 or not followWaypoints
-                                or not followPathGoalPos or (followPathGoalPos - behindPos).Magnitude > 6 then
+                            if (now - lastFollowPathComputeAt) >= 0.55 or not followWaypoints
+                                or not followPathGoalPos or (followPathGoalPos - goalAnchor).Magnitude > 6 then
                                 lastFollowPathComputeAt = now
-                                followPathGoalPos = behindPos
+                                followPathGoalPos = goalAnchor
                                 followWpIndex = 2
 
                                 local p = PathfindingService:CreatePath({
-                                    AgentRadius = 2.0,
-                                    AgentHeight = 5.0,
+                                    AgentRadius = 2.4,
+                                    AgentHeight = 5.2,
                                     AgentCanJump = true,
                                     WaypointSpacing = 4.0,
                                 })
-                                local ok = pcall(function() p:ComputeAsync(hrp.Position, behindPos) end)
+                                local ok = pcall(function() p:ComputeAsync(hrp.Position, goalAnchor) end)
                                 if ok and p.Status == Enum.PathStatus.Success then
                                     followWaypoints = p:GetWaypoints()
                                 else
@@ -3255,37 +3342,29 @@ task.spawn(function()
                             if followWaypoints and followWpIndex <= #followWaypoints then
                                 local wp = followWaypoints[followWpIndex]
                                 if wp.Action == Enum.PathWaypointAction.Jump then
-                                    hum.Jump = true
+                                    triggerGroundedJump(hum)
                                 end
                                 hum:MoveTo(wp.Position)
                                 local flatD = Vector3.new(hrp.Position.X - wp.Position.X, 0, hrp.Position.Z - wp.Position.Z).Magnitude
-                                if flatD < 2.4 then
+                                if flatD < 2.6 then
                                     followWpIndex = followWpIndex + 1
                                 end
                             else
-                                hum:MoveTo(behindPos)
+                                hum:MoveTo(goalAnchor)
                             end
                         end
                     else
                         stuckCheckOrigin = hrp.Position
                         stuckCheckAt = now
-                        if evadeGoal then
-                            hum:MoveTo(evadeGoal)
-                        end
                     end
                 else
+                    wasStoppedForCombat = false
                     stuckCheckOrigin = nil
-                    if evadeGoal then
-                        hum:MoveTo(evadeGoal)
-                    end
                 end
 
-                if cfg.ShotAuraAiEnabled then
-                    local range = math.max(10, tonumber(cfg.ShotAuraRange) or 140)
-                    local aimPart, predPos, _, isBurrowSpawn = findNearestClearZombieTarget(char, hrp, range)
+                if hasClearTargetInRange then
                     local equippedTool = char:FindFirstChildOfClass("Tool")
-
-                    if aimPart and predPos and equippedTool and not isMeleeWeapon(equippedTool) and Camera then
+                    if equippedTool and not isMeleeWeapon(equippedTool) and Camera then
                         local camLook = Camera.CFrame.LookVector
                         local toAim = (predPos - Camera.CFrame.Position)
                         if toAim.Magnitude > 0.1 then
@@ -3303,6 +3382,7 @@ task.spawn(function()
                 end
             end
         else
+            wasStoppedForCombat = false
             stuckCheckOrigin = nil
         end
         task.wait(0.04)
@@ -3348,4 +3428,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v40] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v42] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
