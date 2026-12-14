@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v42.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- SAR_Hub_v43.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -1358,7 +1358,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v42  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v43  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -2874,20 +2874,71 @@ local stuckCheckAt = 0
 local unstuckSidestepDir = nil
 local unstuckUntil = 0
 
--- Chỉ nhảy theo cơ chế mặc định (Bunny Hop): chỉ kích hoạt hum.Jump = true khi nhân vật ĐANG CHẠM ĐẤT
-local function triggerGroundedJump(hum)
-    if not hum or not hum.Parent then return false end
-    if hum.FloorMaterial == Enum.Material.Air then
-        return false
-    end
-    local st = hum:GetState()
-    if st == Enum.HumanoidStateType.Running
-        or st == Enum.HumanoidStateType.RunningNoPhysics
-        or st == Enum.HumanoidStateType.Landed then
-        hum.Jump = true
+local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
+local lastGroundedJumpAt = 0
+
+-- Kiểm tra chạm đất thực tế bằng Raycast xuống chân + FloorMaterial (tránh bị kẹt trạng thái HumanoidState của game)
+local function isCharacterGrounded(char, hrp, hum)
+    if not char or not hrp or not hum then return false end
+    if hum.FloorMaterial ~= Enum.Material.Air then
         return true
     end
-    return false
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = { char, ESPHolderFolder, ZoneVisualsFolder, DroppedItemsFolder }
+    local downHit = workspace:Raycast(hrp.Position, Vector3.new(0, -3.7, 0), rp)
+    return downHit ~= nil
+end
+
+-- Nhảy tự nhiên khi chạm đất (kết hợp hum.Jump + phím Space ảo để game nhận nhảy 100%, không nhảy giữa trời như Inf Jump)
+local function triggerGroundedJump(hum)
+    if not hum or not hum.Parent then return false end
+    local char = hum.Parent
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not isCharacterGrounded(char, hrp, hum) then
+        return false
+    end
+    local now = os.clock()
+    if (now - lastGroundedJumpAt) < 0.22 then
+        return false
+    end
+    lastGroundedJumpAt = now
+
+    hum.Jump = true
+    if VirtualInputManager then
+        pcall(function()
+            VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
+            task.delay(0.05, function()
+                pcall(function()
+                    VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+                end)
+            end)
+        end)
+    end
+    return true
+end
+
+-- Phát hiện hàng rào thấp chắn ngang trước mặt (tầm đầu gối có vật cản, tầm ngực thoáng) để nhảy qua ngay
+local function checkLowFenceAheadAndJump(char, hrp, hum, moveTargetPos)
+    if not char or not hrp or not hum or not moveTargetPos then return end
+    local flatDir = Vector3.new(moveTargetPos.X - hrp.Position.X, 0, moveTargetPos.Z - hrp.Position.Z)
+    if flatDir.Magnitude < 0.4 then return end
+    local dir = flatDir.Unit
+
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = { char, ESPHolderFolder, ZoneVisualsFolder, DroppedItemsFolder }
+
+    local kneeOrigin = hrp.Position - Vector3.new(0, 1.3, 0)
+    local chestOrigin = hrp.Position + Vector3.new(0, 1.4, 0)
+
+    local kneeHit = workspace:Raycast(kneeOrigin, dir * 3.8, rp)
+    if kneeHit and kneeHit.Instance and kneeHit.Instance.CanCollide then
+        local chestHit = workspace:Raycast(chestOrigin, dir * 3.8, rp)
+        if not chestHit then
+            triggerGroundedJump(hum)
+        end
+    end
 end
 
 local function isHostileZombieOrMob(obj)
@@ -3316,6 +3367,7 @@ task.spawn(function()
                             hum:MoveTo(hrp.Position + (unstuckSidestepDir * 6.0))
                         elseif hasClearWalkCorridor(char, hrp.Position, goalAnchor) then
                             followWaypoints = nil
+                            checkLowFenceAheadAndJump(char, hrp, hum, goalAnchor)
                             hum:MoveTo(goalAnchor)
                         else
                             if (now - lastFollowPathComputeAt) >= 0.55 or not followWaypoints
@@ -3344,6 +3396,7 @@ task.spawn(function()
                                 if wp.Action == Enum.PathWaypointAction.Jump then
                                     triggerGroundedJump(hum)
                                 end
+                                checkLowFenceAheadAndJump(char, hrp, hum, wp.Position)
                                 hum:MoveTo(wp.Position)
                                 local flatD = Vector3.new(hrp.Position.X - wp.Position.X, 0, hrp.Position.Z - wp.Position.Z).Magnitude
                                 if flatD < 2.6 then
@@ -3428,4 +3481,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v42] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v43] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
