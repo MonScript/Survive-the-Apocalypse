@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v43.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
+-- SAR_Hub_v47.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
 --                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -1325,8 +1325,8 @@ ScreenGui.Parent = guiParent
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "GalaxyMain"
-MainFrame.Size = UDim2.new(0, 580, 0, 540)
-MainFrame.Position = UDim2.new(0, 24, 0.5, -270)
+MainFrame.Size = UDim2.new(0, 740, 0, 580)
+MainFrame.Position = UDim2.new(0, 24, 0.5, -290)
 MainFrame.BackgroundColor3 = Color3.fromRGB(9, 12, 28)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
@@ -1358,7 +1358,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v43  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v48  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1422,12 +1422,12 @@ TabLayout.Parent = TabBar
 
 local function makeTabBtn(text)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0.2, -4.8, 1, 0)
+    btn.Size = UDim2.new(1/7, -5.2, 1, 0)
     btn.BackgroundColor3 = Color3.fromRGB(17, 34, 68)
     btn.Text = text
     btn.TextColor3 = Color3.fromRGB(125, 211, 252)
     btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 13
+    btn.TextSize = 12
     btn.Parent = TabBar
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
     local st = Instance.new("UIStroke")
@@ -1437,11 +1437,13 @@ local function makeTabBtn(text)
     return btn
 end
 
-local LootTabBtn   = makeTabBtn("1. Auto Loot")
-local AuraTabBtn   = makeTabBtn("2. Kill Aura")
-local ESPTabBtn    = makeTabBtn("3. ESP")
-local PlayerTabBtn = makeTabBtn("4. Player")
-local MiscTabBtn   = makeTabBtn("5. Misc")
+local LootTabBtn     = makeTabBtn("1. Auto Loot")
+local AuraTabBtn     = makeTabBtn("2. Kill Aura")
+local ShotAuraTabBtn = makeTabBtn("3. Shot Aura")
+local ESPTabBtn      = makeTabBtn("4. ESP")
+local FunTabBtn      = makeTabBtn("5. Fun")
+local PlayerTabBtn   = makeTabBtn("6. Player")
+local MiscTabBtn     = makeTabBtn("7. Misc")
 
 local function makePage()
     local page = Instance.new("ScrollingFrame")
@@ -1456,28 +1458,35 @@ local function makePage()
     page.Parent = MainFrame
 
     local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Padding = UDim.new(0, 7)
     layout.Parent = page
     return page
 end
 
-local LootPage   = makePage()
-local AuraPage   = makePage()
-local ESPPage    = makePage()
-local PlayerPage = makePage()
-local MiscPage   = makePage()
+local LootPage     = makePage()
+local AuraPage     = makePage()
+local ShotAuraPage = makePage()
+local ESPPage      = makePage()
+local FunPage      = makePage()
+local PlayerPage   = makePage()
+local MiscPage     = makePage()
 
 AuraPage.Visible = false
+ShotAuraPage.Visible = false
 ESPPage.Visible = false
+FunPage.Visible = false
 PlayerPage.Visible = false
 MiscPage.Visible = false
 
 local tabMap = {
-    Loot   = { Page = LootPage,   Btn = LootTabBtn },
-    Aura   = { Page = AuraPage,   Btn = AuraTabBtn },
-    ESP    = { Page = ESPPage,    Btn = ESPTabBtn },
-    Player = { Page = PlayerPage, Btn = PlayerTabBtn },
-    Misc   = { Page = MiscPage,   Btn = MiscTabBtn },
+    Loot     = { Page = LootPage,     Btn = LootTabBtn },
+    Aura     = { Page = AuraPage,     Btn = AuraTabBtn },
+    ShotAura = { Page = ShotAuraPage, Btn = ShotAuraTabBtn },
+    ESP      = { Page = ESPPage,      Btn = ESPTabBtn },
+    Fun      = { Page = FunPage,      Btn = FunTabBtn },
+    Player   = { Page = PlayerPage,   Btn = PlayerTabBtn },
+    Misc     = { Page = MiscPage,     Btn = MiscTabBtn },
 }
 
 local activeTab = "Loot"
@@ -1494,7 +1503,9 @@ end
 setActiveTab("Loot")
 LootTabBtn.MouseButton1Click:Connect(function() setActiveTab("Loot") end)
 AuraTabBtn.MouseButton1Click:Connect(function() setActiveTab("Aura") end)
+ShotAuraTabBtn.MouseButton1Click:Connect(function() setActiveTab("ShotAura") end)
 ESPTabBtn.MouseButton1Click:Connect(function() setActiveTab("ESP") end)
+FunTabBtn.MouseButton1Click:Connect(function() setActiveTab("Fun") end)
 PlayerTabBtn.MouseButton1Click:Connect(function() setActiveTab("Player") end)
 MiscTabBtn.MouseButton1Click:Connect(function() setActiveTab("Misc") end)
 
@@ -1505,7 +1516,7 @@ MinBtn.MouseButton1Click:Connect(function()
     for k, item in pairs(tabMap) do
         item.Page.Visible = (not minimized) and (k == activeTab)
     end
-    MainFrame.Size = minimized and UDim2.new(0, 580, 0, 44) or UDim2.new(0, 580, 0, 540)
+    MainFrame.Size = minimized and UDim2.new(0, 740, 0, 44) or UDim2.new(0, 740, 0, 580)
     MinBtn.Text = minimized and "+" or "-"
 end)
 
@@ -1724,8 +1735,8 @@ end
 addSectionHeader(LootPage, "CHẾ ĐỘ DƯỚI CÙNG AUTO LOOT")
 bindConfigToggle(LootPage, "mode (Không cần Backpack - Chỉ áp dụng Loot tất cả item)", "NoBackpackMode")
 
--- // TAB 2: KILL AURA //
-addSectionHeader(AuraPage, "KILL AURA")
+-- // TAB 2: KILL AURA (CHỈ CẬN CHIẾN) //
+addSectionHeader(AuraPage, "KILL AURA (VŨ KHÍ CẬN CHIẾN)")
 bindConfigToggle(AuraPage, "Bật Kill Aura", "KillAura")
 bindConfigToggle(AuraPage, "Vung vũ khí nhanh (Fast Swing - Giảm hồi chiêu & tua animation)", "FastSwing", function(state)
     if not state and typeof(getgenv().SAR_RestoreSwingStats) == "function" then
@@ -1748,12 +1759,9 @@ table.insert(UIRefreshers, function()
     priorityBtn.Text = "Ưu tiên: " .. cfg.TargetPriority
 end)
 
-addSectionHeader(AuraPage, "ShotAura + Ai")
-
-local selectedFollowPlayerName = nil
-local rebuildShotFollowPlayersUI = nil
-
-bindConfigToggle(AuraPage, "ShotAura + Ai", "ShotAuraAiEnabled", function(state)
+-- // TAB 3: SHOT AURA (TẤT CẢ CHỨC NĂNG BẮN SÚNG, PHẠM VI BẮN & NÉ ZOMBIE) //
+addSectionHeader(ShotAuraPage, "1. BẮN TỰ ĐỘNG & PHẠM VI (SHOT AURA + AIM)")
+bindConfigToggle(ShotAuraPage, "Bật ShotAura + Ai (Tự ngắm đầu zombie / thân quái mới chui lên)", "ShotAuraAiEnabled", function(state)
     if not state then
         local _, hrp, hum = getCharacter()
         if hum and hrp and hum.Parent and not cfg.ShotFollowEnabled then
@@ -1761,104 +1769,13 @@ bindConfigToggle(AuraPage, "ShotAura + Ai", "ShotAuraAiEnabled", function(state)
         end
     end
 end)
+addStepper(ShotAuraPage, "Phạm vi bắn (Shot Range)", "ShotAuraRange", 20, 500, 10, " st")
+bindConfigToggle(ShotAuraPage, "Dừng lại để bắn zombie (Tăng chuẩn xác, hết quái mới đi tiếp)", "ShotStopToShoot")
 
-addStepper(AuraPage, "Phạm vi bắn", "ShotAuraRange", 20, 500, 10, " st")
-
-bindConfigToggle(AuraPage, "Đi theo sau người chơi", "ShotFollowEnabled", function(state)
-    if not state then
-        local _, hrp, hum = getCharacter()
-        if hum and hrp and hum.Parent and not cfg.ShotAuraAiEnabled then
-            pcall(function() hum:MoveTo(hrp.Position) end)
-        end
-    end
-end)
-
-addStepper(AuraPage, "Khoảng cách bám theo người chơi", "ShotFollowDistance", 5, 150, 5, " st")
-bindConfigToggle(AuraPage, "Dừng lại để bắn zombie (Tăng chuẩn xác, hết quái mới đi tiếp)", "ShotStopToShoot")
-bindConfigToggle(AuraPage, "Né zombie chủ động (Trong phạm vi / Bị áp sát)", "ShotEvadeEnabled")
-bindConfigToggle(AuraPage, "Spam nhảy liên tục khi né zombie áp sát", "ShotSpamJump")
-addStepper(AuraPage, "Tầm cảnh báo né zombie", "ShotEvadeRadius", 6, 40, 2, " st")
-
-addButton(AuraPage, "Reset Players (Quét lại người chơi trong server)", function(btn)
-    if typeof(rebuildShotFollowPlayersUI) == "function" then
-        rebuildShotFollowPlayersUI()
-    end
-    btn.Text = "Đã cập nhật danh sách người chơi!"
-    task.delay(1.2, function()
-        if btn and btn.Parent then
-            btn.Text = "Reset Players (Quét lại người chơi trong server)"
-        end
-    end)
-end)
-
-local shotPlayerFrame = Instance.new("Frame")
-shotPlayerFrame.Size = UDim2.new(1, -8, 0, 96)
-shotPlayerFrame.BackgroundColor3 = Color3.fromRGB(12, 20, 44)
-shotPlayerFrame.Parent = AuraPage
-Instance.new("UICorner", shotPlayerFrame).CornerRadius = UDim.new(0, 8)
-local spStroke = Instance.new("UIStroke")
-spStroke.Color = Color3.fromRGB(56, 189, 248)
-spStroke.Thickness = 1
-spStroke.Parent = shotPlayerFrame
-
-local shotPlayerScroll = Instance.new("ScrollingFrame")
-shotPlayerScroll.Size = UDim2.new(1, -10, 1, -10)
-shotPlayerScroll.Position = UDim2.new(0, 5, 0, 5)
-shotPlayerScroll.BackgroundTransparency = 1
-shotPlayerScroll.ScrollBarThickness = 4
-shotPlayerScroll.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
-shotPlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-shotPlayerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-shotPlayerScroll.Parent = shotPlayerFrame
-
-local shotPlayerLayout = Instance.new("UIListLayout")
-shotPlayerLayout.Padding = UDim.new(0, 4)
-shotPlayerLayout.Parent = shotPlayerScroll
-
-rebuildShotFollowPlayersUI = function()
-    for _, ch in ipairs(shotPlayerScroll:GetChildren()) do
-        if ch:IsA("TextButton") then
-            ch:Destroy()
-        end
-    end
-
-    local foundAny = false
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            foundAny = true
-            local isSel = (selectedFollowPlayerName == plr.Name)
-            local pBtn = Instance.new("TextButton")
-            pBtn.Size = UDim2.new(1, -4, 0, 26)
-            pBtn.BackgroundColor3 = isSel and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(20, 36, 72)
-            pBtn.Text = (isSel and "✓ Đang đi theo: " or "Chọn đi theo: ") .. plr.DisplayName .. " (@" .. plr.Name .. ")"
-            pBtn.TextColor3 = Color3.fromRGB(240, 249, 255)
-            pBtn.Font = Enum.Font.GothamBold
-            pBtn.TextSize = 11
-            pBtn.Parent = shotPlayerScroll
-            Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 6)
-
-            pBtn.MouseButton1Click:Connect(function()
-                selectedFollowPlayerName = plr.Name
-                rebuildShotFollowPlayersUI()
-            end)
-        end
-    end
-
-    if not foundAny then
-        local noPlrBtn = Instance.new("TextButton")
-        noPlrBtn.Size = UDim2.new(1, -4, 0, 26)
-        noPlrBtn.BackgroundColor3 = Color3.fromRGB(20, 36, 72)
-        noPlrBtn.Text = "Chưa có người chơi khác trong server — bấm Reset Players"
-        noPlrBtn.TextColor3 = Color3.fromRGB(186, 230, 253)
-        noPlrBtn.Font = Enum.Font.GothamSemibold
-        noPlrBtn.TextSize = 11
-        noPlrBtn.Parent = shotPlayerScroll
-        Instance.new("UICorner", noPlrBtn).CornerRadius = UDim.new(0, 6)
-    end
-end
-rebuildShotFollowPlayersUI()
-
-
+addSectionHeader(ShotAuraPage, "2. AI NÉ ZOMBIE KHI BẮN")
+bindConfigToggle(ShotAuraPage, "Né zombie chủ động (Lùi & lách ngang khi bị áp sát)", "ShotEvadeEnabled")
+addStepper(ShotAuraPage, "Tầm cảnh báo né zombie (Evade Radius)", "ShotEvadeRadius", 6, 40, 2, " st")
+bindConfigToggle(ShotAuraPage, "Spam nhảy liên tục khi né zombie áp sát (Chạm đất nhảy)", "ShotSpamJump")
 
 -- // TAB 3: ESP TOÀN DIỆN //
 addSectionHeader(ESPPage, "1. CÀI ĐẶT CHUNG ESP (HIỂN THỊ TỨC THÌ TOÀN BẢN ĐỒ)")
@@ -1987,6 +1904,101 @@ end)
 addStepper(PlayerPage, "Fly Speed", "FlySpeed", 10, 300, 10, " st/s")
 bindConfigToggle(PlayerPage, "Auto Sprint", "AutoSprint")
 bindConfigToggle(PlayerPage, "Bunny Hop", "BunnyHop")
+
+addSectionHeader(PlayerPage, "ĐI THEO NGƯỜI CHƠI TRONG SERVER (FOLLOW PLAYER)")
+
+local selectedFollowPlayerName = nil
+local rebuildShotFollowPlayersUI = nil
+
+bindConfigToggle(PlayerPage, "Bật đi theo sau người chơi (Khi vượt mốc khoảng cách)", "ShotFollowEnabled", function(state)
+    if not state then
+        local _, hrp, hum = getCharacter()
+        if hum and hrp and hum.Parent and not cfg.ShotAuraAiEnabled then
+            pcall(function() hum:MoveTo(hrp.Position) end)
+        end
+    end
+end)
+
+addStepper(PlayerPage, "Khoảng cách bám theo người chơi", "ShotFollowDistance", 5, 150, 5, " st")
+
+addButton(PlayerPage, "Reset Players (Quét lại người chơi trong server)", function(btn)
+    if typeof(rebuildShotFollowPlayersUI) == "function" then
+        rebuildShotFollowPlayersUI()
+    end
+    btn.Text = "Đã cập nhật danh sách người chơi!"
+    task.delay(1.2, function()
+        if btn and btn.Parent then
+            btn.Text = "Reset Players (Quét lại người chơi trong server)"
+        end
+    end)
+end)
+
+local shotPlayerFrame = Instance.new("Frame")
+shotPlayerFrame.Size = UDim2.new(1, -8, 0, 108)
+shotPlayerFrame.BackgroundColor3 = Color3.fromRGB(12, 20, 44)
+shotPlayerFrame.Parent = PlayerPage
+Instance.new("UICorner", shotPlayerFrame).CornerRadius = UDim.new(0, 8)
+local spStroke = Instance.new("UIStroke")
+spStroke.Color = Color3.fromRGB(56, 189, 248)
+spStroke.Thickness = 1
+spStroke.Parent = shotPlayerFrame
+
+local shotPlayerScroll = Instance.new("ScrollingFrame")
+shotPlayerScroll.Size = UDim2.new(1, -10, 1, -10)
+shotPlayerScroll.Position = UDim2.new(0, 5, 0, 5)
+shotPlayerScroll.BackgroundTransparency = 1
+shotPlayerScroll.ScrollBarThickness = 4
+shotPlayerScroll.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
+shotPlayerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+shotPlayerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+shotPlayerScroll.Parent = shotPlayerFrame
+
+local shotPlayerLayout = Instance.new("UIListLayout")
+shotPlayerLayout.Padding = UDim.new(0, 4)
+shotPlayerLayout.Parent = shotPlayerScroll
+
+rebuildShotFollowPlayersUI = function()
+    for _, ch in ipairs(shotPlayerScroll:GetChildren()) do
+        if ch:IsA("TextButton") then
+            ch:Destroy()
+        end
+    end
+
+    local foundAny = false
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            foundAny = true
+            local isSel = (selectedFollowPlayerName == plr.Name)
+            local pBtn = Instance.new("TextButton")
+            pBtn.Size = UDim2.new(1, -4, 0, 26)
+            pBtn.BackgroundColor3 = isSel and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(20, 36, 72)
+            pBtn.Text = (isSel and "✓ Đang đi theo: " or "Chọn đi theo: ") .. plr.DisplayName .. " (@" .. plr.Name .. ")"
+            pBtn.TextColor3 = Color3.fromRGB(240, 249, 255)
+            pBtn.Font = Enum.Font.GothamBold
+            pBtn.TextSize = 11
+            pBtn.Parent = shotPlayerScroll
+            Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 6)
+
+            pBtn.MouseButton1Click:Connect(function()
+                selectedFollowPlayerName = plr.Name
+                rebuildShotFollowPlayersUI()
+            end)
+        end
+    end
+
+    if not foundAny then
+        local noPlrBtn = Instance.new("TextButton")
+        noPlrBtn.Size = UDim2.new(1, -4, 0, 26)
+        noPlrBtn.BackgroundColor3 = Color3.fromRGB(20, 36, 72)
+        noPlrBtn.Text = "Chưa có người chơi khác trong server — bấm Reset Players"
+        noPlrBtn.TextColor3 = Color3.fromRGB(186, 230, 253)
+        noPlrBtn.Font = Enum.Font.GothamSemibold
+        noPlrBtn.TextSize = 11
+        noPlrBtn.Parent = shotPlayerScroll
+        Instance.new("UICorner", noPlrBtn).CornerRadius = UDim.new(0, 6)
+    end
+end
+rebuildShotFollowPlayersUI()
 
 -- // TAB 5: MISC + ZONE //
 addSectionHeader(MiscPage, "MISC & AUTO SAVE (THEO USERPLAYER)")
@@ -2180,6 +2192,305 @@ table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp
         end
     end
 end))
+
+-- // TAB 5: FUN (TẠO PART SPEED + KHỐI TẠO NHANH + 3 TẤM KÍNH + ẨN + DANH SÁCH LƯU) //
+addSectionHeader(FunPage, "1. TẠO PART SPEED (PHÍM Q BẬT/TẮT | PHÍM R XOAY | MẶC ĐỊNH 20.0 ST)")
+
+local FunMod = {
+    CanCreatePart = true,
+    CreateModeActive = false,
+    RotateStepDeg = 90,
+    YawDeg = 0,
+    DefaultPartLength = 20.0,
+    QuickPartLength = 30.0,
+    PartThickness = 0.40,
+    PartWidth = 10.0,
+    WallHeight = 6.0,
+    PartSpeed = 100,
+    AddGlassEnclosure = true,
+    AutoSnapJoints = true,
+    HideAll = false,
+    SelectedId = nil,
+    Items = {},
+    NextIndex = 1,
+    Folder = nil,
+    Mouse = nil,
+    GhostPart = nil,
+    GhostHead = nil,
+    GhostTail = nil,
+    StatusLbl = nil,
+    ToggleCanCreateBtn = nil,
+    QuickKeyQBtn = nil,
+    RotateRBtn = nil,
+    QuickSpawnBtn = nil,
+    QuickLenValLbl = nil,
+    QMinusBtn = nil,
+    QPlusBtn = nil,
+    GlassToggleBtn = nil,
+    HideAllFunBtn = nil,
+    ClearAllFunBtn = nil,
+    SavedScroll = nil,
+    SyncThick = nil,
+    SyncWidth = nil,
+    SyncHeight = nil,
+    SyncSpeed = nil,
+}
+
+local funUIOk, funUIError = pcall(function()
+    local sLbl = Instance.new("TextLabel")
+    sLbl.Size = UDim2.new(1, -8, 0, 32)
+    sLbl.BackgroundColor3 = Color3.fromRGB(14, 24, 52)
+    sLbl.Text = "Phím Q: Bật/tắt chế độ tạo Part (mặc định dài 20.0 st) | Phím R: Xoay hướng"
+    sLbl.TextColor3 = Color3.fromRGB(186, 230, 253)
+    sLbl.Font = Enum.Font.GothamSemibold
+    sLbl.TextSize = 11
+    sLbl.TextWrapped = true
+    sLbl.Parent = FunPage
+    Instance.new("UICorner", sLbl).CornerRadius = UDim.new(0, 8)
+    do
+        local st = Instance.new("UIStroke")
+        st.Color = Color3.fromRGB(30, 80, 130)
+        st.Thickness = 1
+        st.Parent = sLbl
+    end
+    FunMod.StatusLbl = sLbl
+
+    local cCard = Instance.new("Frame")
+    cCard.Size = UDim2.new(1, -8, 0, 74)
+    cCard.BackgroundColor3 = Color3.fromRGB(14, 24, 52)
+    cCard.Parent = FunPage
+    Instance.new("UICorner", cCard).CornerRadius = UDim.new(0, 8)
+    do
+        local st = Instance.new("UIStroke")
+        st.Color = Color3.fromRGB(30, 80, 130)
+        st.Thickness = 1
+        st.Parent = cCard
+    end
+
+    local bCan = Instance.new("TextButton")
+    bCan.Size = UDim2.new(0.48, -10, 0, 30)
+    bCan.Position = UDim2.new(0, 8, 0, 6)
+    bCan.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+    bCan.Text = "Tạo Part: ON"
+    bCan.TextColor3 = Color3.fromRGB(255, 255, 255)
+    bCan.Font = Enum.Font.GothamBold
+    bCan.TextSize = 11
+    bCan.Parent = cCard
+    Instance.new("UICorner", bCan).CornerRadius = UDim.new(0, 6)
+    FunMod.ToggleCanCreateBtn = bCan
+
+    local bQ = Instance.new("TextButton")
+    bQ.Size = UDim2.new(0.52, -8, 0, 30)
+    bQ.Position = UDim2.new(0.48, 2, 0, 6)
+    bQ.BackgroundColor3 = Color3.fromRGB(2, 132, 199)
+    bQ.Text = "Chế độ tạo [Q]: TẮT"
+    bQ.TextColor3 = Color3.fromRGB(255, 255, 255)
+    bQ.Font = Enum.Font.GothamBold
+    bQ.TextSize = 11
+    bQ.Parent = cCard
+    Instance.new("UICorner", bQ).CornerRadius = UDim.new(0, 6)
+    FunMod.QuickKeyQBtn = bQ
+
+    local bR = Instance.new("TextButton")
+    bR.Size = UDim2.new(1, -16, 0, 28)
+    bR.Position = UDim2.new(0, 8, 0, 40)
+    bR.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
+    bR.Text = "Xoay góc [R]: 0°  |  Mặc định dài cố định: 20.0 st"
+    bR.TextColor3 = Color3.fromRGB(255, 255, 255)
+    bR.Font = Enum.Font.GothamBold
+    bR.TextSize = 11
+    bR.Parent = cCard
+    Instance.new("UICorner", bR).CornerRadius = UDim.new(0, 6)
+    FunMod.RotateRBtn = bR
+
+    local qCard = Instance.new("Frame")
+    qCard.Size = UDim2.new(1, -8, 0, 74)
+    qCard.BackgroundColor3 = Color3.fromRGB(14, 24, 52)
+    qCard.Parent = FunPage
+    Instance.new("UICorner", qCard).CornerRadius = UDim.new(0, 8)
+    do
+        local st = Instance.new("UIStroke")
+        st.Color = Color3.fromRGB(30, 80, 130)
+        st.Thickness = 1
+        st.Parent = qCard
+    end
+
+    local bQuick = Instance.new("TextButton")
+    bQuick.Size = UDim2.new(0.42, -10, 0, 30)
+    bQuick.Position = UDim2.new(0, 8, 0, 6)
+    bQuick.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
+    bQuick.Text = "+ Tạo nhanh Part"
+    bQuick.TextColor3 = Color3.fromRGB(255, 255, 255)
+    bQuick.Font = Enum.Font.GothamBold
+    bQuick.TextSize = 11
+    bQuick.Parent = qCard
+    Instance.new("UICorner", bQuick).CornerRadius = UDim.new(0, 6)
+    FunMod.QuickSpawnBtn = bQuick
+
+    local qLbl = Instance.new("TextLabel")
+    qLbl.Size = UDim2.new(0.58, -10, 0, 30)
+    qLbl.Position = UDim2.new(0.42, 2, 0, 6)
+    qLbl.BackgroundColor3 = Color3.fromRGB(11, 18, 40)
+    qLbl.Text = "Dài khối tạo nhanh: 30.0 st"
+    qLbl.TextColor3 = Color3.fromRGB(74, 222, 128)
+    qLbl.Font = Enum.Font.GothamBold
+    qLbl.TextSize = 11
+    qLbl.Parent = qCard
+    Instance.new("UICorner", qLbl).CornerRadius = UDim.new(0, 6)
+    FunMod.QuickLenValLbl = qLbl
+
+    local qSub = Instance.new("TextButton")
+    qSub.Size = UDim2.new(0.5, -10, 0, 26)
+    qSub.Position = UDim2.new(0, 8, 0, 41)
+    qSub.BackgroundColor3 = Color3.fromRGB(20, 36, 72)
+    qSub.Text = "- Chiều dài tạo nhanh (5 st)"
+    qSub.TextColor3 = Color3.fromRGB(186, 230, 253)
+    qSub.Font = Enum.Font.GothamBold
+    qSub.TextSize = 11
+    qSub.Parent = qCard
+    Instance.new("UICorner", qSub).CornerRadius = UDim.new(0, 6)
+    FunMod.QMinusBtn = qSub
+
+    local qAdd = Instance.new("TextButton")
+    qAdd.Size = UDim2.new(0.5, -10, 0, 26)
+    qAdd.Position = UDim2.new(0.5, 2, 0, 41)
+    qAdd.BackgroundColor3 = Color3.fromRGB(20, 36, 72)
+    qAdd.Text = "+ Chiều dài tạo nhanh (5 st)"
+    qAdd.TextColor3 = Color3.fromRGB(186, 230, 253)
+    qAdd.Font = Enum.Font.GothamBold
+    qAdd.TextSize = 11
+    qAdd.Parent = qCard
+    Instance.new("UICorner", qAdd).CornerRadius = UDim.new(0, 6)
+    FunMod.QPlusBtn = qAdd
+
+    addSectionHeader(FunPage, "2. KHUNG 3 TẤM KÍNH / TƯỜNG (2 CẠNH + PHÍA TRÊN)")
+    FunMod.GlassToggleBtn = addButton(FunPage, "3 Tấm kính/tường bao quanh khối: ĐANG BẬT", function() end)
+
+    addSectionHeader(FunPage, "3. TINH CHỈNH DÀY / MỎNG / RỘNG / CAO / TỐC ĐỘ PART")
+    local function addFunStep(label, propKey, minVal, maxVal, step, fmtStr)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, -8, 0, 34)
+        row.BackgroundColor3 = Color3.fromRGB(14, 24, 52)
+        row.Parent = FunPage
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+        do
+            local st = Instance.new("UIStroke")
+            st.Color = Color3.fromRGB(30, 80, 130)
+            st.Thickness = 1
+            st.Parent = row
+        end
+
+        local txt = Instance.new("TextLabel")
+        txt.Size = UDim2.new(1, -150, 1, 0)
+        txt.Position = UDim2.new(0, 12, 0, 0)
+        txt.BackgroundTransparency = 1
+        txt.Text = label
+        txt.TextColor3 = Color3.fromRGB(186, 230, 253)
+        txt.Font = Enum.Font.GothamSemibold
+        txt.TextSize = 12
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+        txt.Parent = row
+
+        local minus = Instance.new("TextButton")
+        minus.Size = UDim2.new(0, 28, 0, 24)
+        minus.Position = UDim2.new(1, -138, 0.5, -12)
+        minus.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
+        minus.Text = "-"
+        minus.TextColor3 = Color3.fromRGB(240, 249, 255)
+        minus.Font = Enum.Font.GothamBold
+        minus.TextSize = 15
+        minus.Parent = row
+        Instance.new("UICorner", minus).CornerRadius = UDim.new(0, 6)
+
+        local valLabel = Instance.new("TextLabel")
+        valLabel.Size = UDim2.new(0, 74, 0, 24)
+        valLabel.Position = UDim2.new(1, -108, 0.5, -12)
+        valLabel.BackgroundTransparency = 1
+        valLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
+        valLabel.Font = Enum.Font.GothamBold
+        valLabel.TextSize = 12
+        valLabel.Parent = row
+
+        local plus = Instance.new("TextButton")
+        plus.Size = UDim2.new(0, 28, 0, 24)
+        plus.Position = UDim2.new(1, -32, 0.5, -12)
+        plus.BackgroundColor3 = Color3.fromRGB(29, 78, 216)
+        plus.Text = "+"
+        plus.TextColor3 = Color3.fromRGB(240, 249, 255)
+        plus.Font = Enum.Font.GothamBold
+        plus.TextSize = 15
+        plus.Parent = row
+        Instance.new("UICorner", plus).CornerRadius = UDim.new(0, 6)
+
+        local defaultKey = ({ thickness = "PartThickness", width = "PartWidth", wallHeight = "WallHeight", speed = "PartSpeed" })[propKey]
+
+        local function curVal()
+            for _, e in ipairs(FunMod.Items) do
+                if e.id == FunMod.SelectedId then return e[propKey] end
+            end
+            return FunMod[defaultKey]
+        end
+
+        local function sync()
+            valLabel.Text = string.format(fmtStr, curVal())
+        end
+        sync()
+
+        local function stepBy(delta)
+            local nv = math.clamp(math.floor((curVal() + delta) * 100 + 0.5) / 100, minVal, maxVal)
+            FunMod[defaultKey] = nv
+            if typeof(getgenv().SAR_FunSetProp) == "function" then
+                getgenv().SAR_FunSetProp(propKey, nv)
+            end
+            sync()
+        end
+
+        minus.MouseButton1Click:Connect(function() stepBy(-step) end)
+        plus.MouseButton1Click:Connect(function() stepBy(step) end)
+        return sync
+    end
+
+    FunMod.SyncThick  = addFunStep("Độ dày / mỏng tấm Part", "thickness", 0.10, 4.00, 0.10, "%.2f st")
+    FunMod.SyncWidth  = addFunStep("Chiều rộng tấm Part", "width", 4.0, 40.0, 1.0, "%.1f st")
+    FunMod.SyncHeight = addFunStep("Chiều cao 3 tấm kính/tường", "wallHeight", 2.0, 20.0, 0.5, "%.1f st")
+    FunMod.SyncSpeed  = addFunStep("Tốc độ đẩy Part", "speed", 0, 300, 10, "%d st/s")
+
+    addSectionHeader(FunPage, "4. ẨN TOÀN BỘ BĂNG CHUYỀN NHƯ KHÔNG TỒN TẠI")
+    FunMod.HideAllFunBtn = addButton(FunPage, "Ẩn toàn bộ băng chuyền như không tồn tại: TẮT", function() end)
+    FunMod.HideAllFunBtn.BackgroundColor3 = Color3.fromRGB(20, 36, 72)
+
+    addSectionHeader(FunPage, "5. DANH SÁCH PART ĐÃ TẠO (CLICK CHỌN / XÓA)")
+    FunMod.ClearAllFunBtn = addButton(FunPage, "Xóa tất cả tấm Part đã lưu", function() end)
+    FunMod.ClearAllFunBtn.BackgroundColor3 = Color3.fromRGB(185, 28, 28)
+
+    local lCard = Instance.new("Frame")
+    lCard.Size = UDim2.new(1, -8, 0, 130)
+    lCard.BackgroundColor3 = Color3.fromRGB(12, 20, 44)
+    lCard.Parent = FunPage
+    Instance.new("UICorner", lCard).CornerRadius = UDim.new(0, 8)
+    do
+        local st = Instance.new("UIStroke")
+        st.Color = Color3.fromRGB(56, 189, 248)
+        st.Thickness = 1
+        st.Parent = lCard
+    end
+
+    local sScroll = Instance.new("ScrollingFrame")
+    sScroll.Size = UDim2.new(1, -10, 1, -10)
+    sScroll.Position = UDim2.new(0, 5, 0, 5)
+    sScroll.BackgroundTransparency = 1
+    sScroll.ScrollBarThickness = 4
+    sScroll.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
+    sScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    sScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sScroll.Parent = lCard
+    FunMod.SavedScroll = sScroll
+
+    local sLay = Instance.new("UIListLayout")
+    sLay.Padding = UDim.new(0, 4)
+    sLay.Parent = sScroll
+end)
+if not funUIOk then warn("[SAR Hub] Fun UI: " .. tostring(funUIError)) end
 
 -- ============================================================================
 -- LOGIC 1: AUTO LOOT + FIXED 10X/OWNED LIMIT
@@ -2861,6 +3172,7 @@ end
 -- ============================================================================
 -- SHOTAURA + AI v42 (GROUNDED BUNNY JUMP EVADE + SMART BLOCKCAST PATHFINDING)
 -- ============================================================================
+local _ = (function()
 local PathfindingService = game:GetService("PathfindingService")
 local lastShotAuraFireAt = 0
 local lastFollowPathComputeAt = 0
@@ -3442,6 +3754,506 @@ task.spawn(function()
     end
 end)
 
+
+end)()
+
+-- ============================================================================
+-- MỤC FUN: TẠO PART SPEED (Q/R, ON/OFF TẠO, TẠO NHANH, 3 TẤM KÍNH, ẨN, DANH SÁCH LƯU)
+-- ============================================================================
+if funUIOk then
+local _ = (function()
+    local f = workspace:FindFirstChild("SAR_FunSpeedParts")
+    if f then pcall(function() f:Destroy() end) end
+    f = Instance.new("Folder")
+    f.Name = "SAR_FunSpeedParts"
+    f.Parent = workspace
+    FunMod.Folder = f
+    FunMod.Mouse = LocalPlayer:GetMouse()
+
+    local function findById(id)
+        if not id then return nil, nil end
+        for idx, e in ipairs(FunMod.Items) do
+            if e.id == id then return e, idx end
+        end
+        return nil, nil
+    end
+
+    local function findByPart(hitPart)
+        if not hitPart then return nil end
+        for _, e in ipairs(FunMod.Items) do
+            if e.floorPart == hitPart or e.headMarker == hitPart or e.tailMarker == hitPart then
+                return e
+            end
+            if e.enclosureParts then
+                for _, ep in ipairs(e.enclosureParts) do
+                    if ep == hitPart then return e end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function headTail(e)
+        local halfL = e.length * 0.5
+        return e.cf:PointToWorldSpace(Vector3.new(0, e.thickness * 0.5, -halfL)),
+               e.cf:PointToWorldSpace(Vector3.new(0, e.thickness * 0.5, halfL))
+    end
+
+    local function makeMarker(txt, col)
+        local p = Instance.new("Part")
+        p.Size = Vector3.new(1.4, 1.4, 1.4)
+        p.Shape = Enum.PartType.Ball
+        p.Anchored = true
+        p.CanCollide = false
+        p.CanTouch = false
+        p.CanQuery = false
+        p.Material = Enum.Material.Neon
+        p.Color = col
+        p.Parent = FunMod.Folder
+
+        local bb = Instance.new("BillboardGui")
+        bb.Size = UDim2.new(0, 72, 0, 22)
+        bb.StudsOffset = Vector3.new(0, 1.5, 0)
+        bb.AlwaysOnTop = true
+        bb.Parent = p
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, 0, 1, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = txt
+        lbl.TextColor3 = col
+        lbl.TextStrokeTransparency = 0.25
+        lbl.Font = Enum.Font.GothamBlack
+        lbl.TextSize = 12
+        lbl.Parent = bb
+        return p
+    end
+
+    local function snapNearby(e)
+        if not FunMod.AutoSnapJoints or not e then return nil end
+        local thresh = math.max(4.5, e.width * 0.65)
+        local h1, t1 = headTail(e)
+        local best, bestD = nil, thresh
+
+        for _, other in ipairs(FunMod.Items) do
+            if other.id ~= e.id and other.floorPart and other.floorPart.Parent then
+                local h2, t2 = headTail(other)
+                local d1 = (t1 - h2).Magnitude
+                if d1 < bestD then bestD = d1; best = { m = "th", target = other, a = h2 } end
+                local d2 = (h1 - t2).Magnitude
+                if d2 < bestD then bestD = d2; best = { m = "ht", target = other, a = t2 } end
+            end
+        end
+
+        if best then
+            local rot = e.cf.Rotation
+            local halfL = e.length * 0.5
+            local yB = best.a.Y - e.thickness * 0.5
+            if best.m == "th" then
+                e.cf = CFrame.new(Vector3.new(best.a.X, yB, best.a.Z) + rot.LookVector * halfL) * rot
+                e.snappedTo = "Khớp B->A " .. best.target.name
+            else
+                e.cf = CFrame.new(Vector3.new(best.a.X, yB, best.a.Z) - rot.LookVector * halfL) * rot
+                e.snappedTo = "Khớp A->B " .. best.target.name
+            end
+            return e.snappedTo
+        end
+        e.snappedTo = nil
+        return nil
+    end
+
+    local function applyEntry(e)
+        if not e or not e.floorPart or not e.floorPart.Parent then return end
+        local hid = FunMod.HideAll
+        local sel = (FunMod.SelectedId == e.id)
+        local p = e.floorPart
+        p.Size = Vector3.new(e.width, e.thickness, e.length)
+        p.CFrame = e.cf * CFrame.new(0, e.thickness * 0.5, 0)
+
+        if hid then
+            p.Transparency = 1; p.CanCollide = false; p.CanTouch = false; p.CanQuery = false
+            p.AssemblyLinearVelocity = Vector3.zero
+        else
+            p.Transparency = 0.15; p.CanCollide = true; p.CanTouch = true; p.CanQuery = true
+            p.Color = sel and Color3.fromRGB(56, 189, 248) or Color3.fromRGB(14, 165, 233)
+            p.AssemblyLinearVelocity = p.CFrame.LookVector * e.speed
+        end
+
+        if e.selBox then
+            e.selBox.Visible = not hid
+            e.selBox.Color3 = sel and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(125, 211, 252)
+            e.selBox.LineThickness = sel and 0.06 or 0.03
+        end
+        if e.surfaceGui then e.surfaceGui.Enabled = not hid end
+        if e.arrowLabel then
+            e.arrowLabel.Text = string.format("B (ĐUÔI)  ▲  %s [%d st/s]  ▲  A (ĐẦU)", e.name, e.speed)
+        end
+
+        local hPos, tPos = headTail(e)
+        if not e.headMarker or not e.headMarker.Parent then e.headMarker = makeMarker("A (ĐẦU)", Color3.fromRGB(74, 222, 128)) end
+        if not e.tailMarker or not e.tailMarker.Parent then e.tailMarker = makeMarker("B (ĐUÔI)", Color3.fromRGB(251, 146, 60)) end
+        e.headMarker.CFrame = CFrame.new(hPos + Vector3.new(0, 0.5, 0))
+        e.tailMarker.CFrame = CFrame.new(tPos + Vector3.new(0, 0.5, 0))
+        e.headMarker.Transparency = hid and 1 or 0.1
+        e.tailMarker.Transparency = hid and 1 or 0.1
+        for _, m in ipairs({ e.headMarker, e.tailMarker }) do
+            for _, d in ipairs(m:GetDescendants()) do
+                if d:IsA("BillboardGui") then d.Enabled = not hid end
+            end
+        end
+
+        if e.hasEnclosure then
+            if not e.enclosureParts or #e.enclosureParts < 3 then
+                if e.enclosureParts then
+                    for _, gp in ipairs(e.enclosureParts) do if gp and gp.Parent then gp:Destroy() end end
+                end
+                e.enclosureParts = {}
+                for i = 1, 3 do
+                    local gp = Instance.new("Part")
+                    gp.Anchored = true; gp.Material = Enum.Material.ForceField; gp.Parent = FunMod.Folder
+                    table.insert(e.enclosureParts, gp)
+                end
+            end
+            local wt, h = 0.45, e.wallHeight
+            local hw = e.width * 0.5 + wt * 0.5
+            local bY = e.thickness
+            e.enclosureParts[1].Size = Vector3.new(wt, h, e.length)
+            e.enclosureParts[1].CFrame = e.cf * CFrame.new(-hw, bY + h * 0.5, 0)
+            e.enclosureParts[2].Size = Vector3.new(wt, h, e.length)
+            e.enclosureParts[2].CFrame = e.cf * CFrame.new(hw, bY + h * 0.5, 0)
+            e.enclosureParts[3].Size = Vector3.new(e.width + wt * 2, wt, e.length)
+            e.enclosureParts[3].CFrame = e.cf * CFrame.new(0, bY + h + wt * 0.5, 0)
+            for idxG, gp in ipairs(e.enclosureParts) do
+                if hid then
+                    gp.Transparency = 1; gp.CanCollide = false; gp.CanTouch = false; gp.CanQuery = false
+                else
+                    gp.Transparency = (idxG == 3) and 0.82 or 0.65
+                    gp.CanCollide = true; gp.CanTouch = false; gp.CanQuery = false
+                    gp.Color = sel and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(56, 189, 248)
+                end
+            end
+        elseif e.enclosureParts then
+            for _, gp in ipairs(e.enclosureParts) do if gp and gp.Parent then gp:Destroy() end end
+            e.enclosureParts = {}
+        end
+    end
+
+    local function refreshAll()
+        for _, e in ipairs(FunMod.Items) do applyEntry(e) end
+    end
+
+    local function syncUI()
+        if FunMod.CanCreatePart then
+            FunMod.ToggleCanCreateBtn.Text = "Tạo Part: ON"
+            FunMod.ToggleCanCreateBtn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+        else
+            FunMod.ToggleCanCreateBtn.Text = "Tạo Part: OFF (Khóa Q/R & Click)"
+            FunMod.ToggleCanCreateBtn.BackgroundColor3 = Color3.fromRGB(185, 28, 28)
+        end
+        if not FunMod.CanCreatePart then
+            FunMod.QuickKeyQBtn.Text = "Chế độ tạo [Q]: BỊ KHÓA"
+            FunMod.QuickKeyQBtn.BackgroundColor3 = Color3.fromRGB(71, 85, 105)
+        elseif FunMod.CreateModeActive then
+            FunMod.QuickKeyQBtn.Text = "Chế độ tạo [Q]: ĐANG BẬT"
+            FunMod.QuickKeyQBtn.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
+        else
+            FunMod.QuickKeyQBtn.Text = "Chế độ tạo [Q]: TẮT"
+            FunMod.QuickKeyQBtn.BackgroundColor3 = Color3.fromRGB(2, 132, 199)
+        end
+        local sel = findById(FunMod.SelectedId)
+        local deg = sel and (sel.yawDeg or FunMod.YawDeg) or FunMod.YawDeg
+        FunMod.RotateRBtn.Text = string.format("Xoay góc [R]: %d°  |  Mặc định dài cố định: %.1f st", deg, FunMod.DefaultPartLength)
+        FunMod.QuickLenValLbl.Text = string.format("Dài khối tạo nhanh: %.1f st", FunMod.QuickPartLength)
+        if FunMod.SyncThick then FunMod.SyncThick() end
+        if FunMod.SyncWidth then FunMod.SyncWidth() end
+        if FunMod.SyncHeight then FunMod.SyncHeight() end
+        if FunMod.SyncSpeed then FunMod.SyncSpeed() end
+    end
+
+    local rebuildList
+    local function deleteEntry(id)
+        local e, idx = findById(id)
+        if not e then return end
+        for _, pt in ipairs({ e.floorPart, e.headMarker, e.tailMarker }) do
+            if pt and pt.Parent then pcall(function() pt:Destroy() end) end
+        end
+        if e.enclosureParts then
+            for _, gp in ipairs(e.enclosureParts) do
+                if gp and gp.Parent then pcall(function() gp:Destroy() end) end
+            end
+        end
+        table.remove(FunMod.Items, idx)
+        if FunMod.SelectedId == id then
+            FunMod.SelectedId = (#FunMod.Items > 0) and FunMod.Items[#FunMod.Items].id or nil
+        end
+        refreshAll()
+        if rebuildList then rebuildList() end
+    end
+
+    rebuildList = function()
+        if not FunMod.SavedScroll then return end
+        for _, ch in ipairs(FunMod.SavedScroll:GetChildren()) do
+            if ch:IsA("Frame") or ch:IsA("TextLabel") then ch:Destroy() end
+        end
+        if #FunMod.Items == 0 then
+            local em = Instance.new("TextLabel")
+            em.Size = UDim2.new(1, -6, 0, 28); em.BackgroundTransparency = 1
+            em.Text = "Chưa có Part nào — bấm [Q] rồi click map để tạo (dài 20.0 st)!"
+            em.TextColor3 = Color3.fromRGB(148, 163, 184); em.Font = Enum.Font.Gotham; em.TextSize = 11
+            em.Parent = FunMod.SavedScroll
+            return
+        end
+        for _, e in ipairs(FunMod.Items) do
+            local isSel = (FunMod.SelectedId == e.id)
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1, -4, 0, 28)
+            row.BackgroundColor3 = isSel and Color3.fromRGB(37, 99, 235) or Color3.fromRGB(20, 36, 72)
+            row.Parent = FunMod.SavedScroll
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+            local bSel = Instance.new("TextButton")
+            bSel.Size = UDim2.new(1, -64, 1, 0); bSel.Position = UDim2.new(0, 8, 0, 0); bSel.BackgroundTransparency = 1
+            bSel.Text = string.format("%s%s | Dài %.1f | Rộng %.0f | %d st/s%s",
+                isSel and "★ " or "", e.name, e.length, e.width, e.speed, e.snappedTo and (" [" .. e.snappedTo .. "]") or "")
+            bSel.TextColor3 = Color3.fromRGB(240, 249, 255)
+            bSel.Font = isSel and Enum.Font.GothamBold or Enum.Font.GothamSemibold
+            bSel.TextSize = 11; bSel.TextXAlignment = Enum.TextXAlignment.Left; bSel.Parent = row
+
+            bSel.MouseButton1Click:Connect(function()
+                FunMod.SelectedId = e.id
+                FunMod.AddGlassEnclosure = e.hasEnclosure
+                FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường bao quanh khối: ĐANG BẬT" or "3 Tấm kính/tường bao quanh khối: ĐANG TẮT"
+                refreshAll(); syncUI(); rebuildList()
+            end)
+
+            local bDel = Instance.new("TextButton")
+            bDel.Size = UDim2.new(0, 52, 0, 22); bDel.Position = UDim2.new(1, -56, 0.5, -11)
+            bDel.BackgroundColor3 = Color3.fromRGB(220, 38, 38); bDel.Text = "Xóa"
+            bDel.TextColor3 = Color3.fromRGB(255, 255, 255); bDel.Font = Enum.Font.GothamBold; bDel.TextSize = 11
+            bDel.Parent = row; Instance.new("UICorner", bDel).CornerRadius = UDim.new(0, 5)
+            bDel.MouseButton1Click:Connect(function()
+                deleteEntry(e.id); syncUI()
+            end)
+        end
+    end
+
+    getgenv().SAR_FunSetProp = function(k, v)
+        local sel = findById(FunMod.SelectedId)
+        if sel then sel[k] = v; applyEntry(sel) end
+    end
+    getgenv().SAR_FunRefreshSavedUI = rebuildList
+    getgenv().SAR_FunCleanup = function()
+        for _, g in ipairs({ FunMod.GhostPart, FunMod.GhostHead, FunMod.GhostTail }) do
+            if g and g.Parent then pcall(function() g:Destroy() end) end
+        end
+        if FunMod.Folder and FunMod.Folder.Parent then pcall(function() FunMod.Folder:Destroy() end) end
+    end
+
+    local function clearGhost()
+        for _, g in ipairs({ FunMod.GhostPart, FunMod.GhostHead, FunMod.GhostTail }) do
+            if g and g.Parent then pcall(function() g:Destroy() end) end
+        end
+        FunMod.GhostPart, FunMod.GhostHead, FunMod.GhostTail = nil, nil, nil
+    end
+
+    local function rayWorld(ray)
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        local ex = { FunMod.Folder, ESPHolderFolder, ZoneVisualsFolder }
+        for _, g in ipairs({ FunMod.GhostPart, FunMod.GhostHead, FunMod.GhostTail }) do if g then table.insert(ex, g) end end
+        if LocalPlayer.Character then table.insert(ex, LocalPlayer.Character) end
+        rp.FilterDescendantsInstances = ex
+        local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, rp)
+        if hit then return hit.Position end
+        return FunMod.Mouse and FunMod.Mouse.Hit and FunMod.Mouse.Hit.Position or nil
+    end
+
+    local function createPartAt(wp, lenOverride)
+        if not FunMod.CanCreatePart then return nil end
+        local id = FunMod.NextIndex; FunMod.NextIndex = FunMod.NextIndex + 1
+        local name = "Part #" .. tostring(id)
+        local floor = Instance.new("Part")
+        floor.Name = "SAR_Fun_" .. name; floor.Anchored = true; floor.Material = Enum.Material.SmoothPlastic
+        floor.Color = Color3.fromRGB(14, 165, 233); floor.Parent = FunMod.Folder
+
+        local sel = Instance.new("SelectionBox"); sel.Adornee = floor; sel.Parent = floor
+        local sg = Instance.new("SurfaceGui"); sg.Face = Enum.NormalId.Top; sg.Parent = floor
+        local arrow = Instance.new("TextLabel"); arrow.Size = UDim2.new(1, 0, 1, 0); arrow.BackgroundTransparency = 1
+        arrow.TextColor3 = Color3.fromRGB(255, 255, 255); arrow.Font = Enum.Font.GothamBlack; arrow.TextScaled = true; arrow.Parent = sg
+
+        local e = {
+            id = id, name = name,
+            cf = CFrame.new(wp.X, wp.Y, wp.Z) * CFrame.Angles(0, math.rad(FunMod.YawDeg), 0),
+            yawDeg = FunMod.YawDeg, length = lenOverride or FunMod.DefaultPartLength,
+            width = FunMod.PartWidth, thickness = FunMod.PartThickness,
+            wallHeight = FunMod.WallHeight, speed = FunMod.PartSpeed,
+            hasEnclosure = FunMod.AddGlassEnclosure, floorPart = floor,
+            selBox = sel, surfaceGui = sg, arrowLabel = arrow, enclosureParts = {},
+        }
+        table.insert(FunMod.Items, e)
+        FunMod.SelectedId = id
+        local snapMsg = snapNearby(e)
+        applyEntry(e); rebuildList(); syncUI()
+        return e, snapMsg
+    end
+
+    local function toggleQ()
+        if not FunMod.CanCreatePart then
+            FunMod.StatusLbl.Text = "Tạo Part đang OFF — bật 'Tạo Part: ON' để dùng phím Q/R!"
+            return
+        end
+        FunMod.CreateModeActive = not FunMod.CreateModeActive
+        if not FunMod.CreateModeActive then clearGhost() end
+        syncUI()
+        FunMod.StatusLbl.Text = FunMod.CreateModeActive and "ĐÃ BẬT TẠO PART [Q]: Click map để đặt (dài 20.0 st), bấm R xoay!" or "ĐÃ TẮT CHẾ ĐỘ TẠO PART [Q]."
+    end
+
+    local function rotateR()
+        if not FunMod.CanCreatePart then
+            FunMod.StatusLbl.Text = "Tạo Part đang OFF — không thể dùng phím R!"
+            return
+        end
+        FunMod.YawDeg = (FunMod.YawDeg + FunMod.RotateStepDeg) % 360
+        local sel = findById(FunMod.SelectedId)
+        if sel then
+            sel.yawDeg = (sel.yawDeg + FunMod.RotateStepDeg) % 360
+            sel.cf = CFrame.new(sel.cf.Position) * CFrame.Angles(0, math.rad(sel.yawDeg), 0)
+            snapNearby(sel); applyEntry(sel)
+        end
+        syncUI()
+    end
+
+    FunMod.ToggleCanCreateBtn.MouseButton1Click:Connect(function()
+        FunMod.CanCreatePart = not FunMod.CanCreatePart
+        if not FunMod.CanCreatePart then FunMod.CreateModeActive = false; clearGhost() end
+        syncUI()
+    end)
+    FunMod.QuickKeyQBtn.MouseButton1Click:Connect(toggleQ)
+    FunMod.RotateRBtn.MouseButton1Click:Connect(rotateR)
+    FunMod.QMinusBtn.MouseButton1Click:Connect(function() FunMod.QuickPartLength = math.max(5, FunMod.QuickPartLength - 5); syncUI() end)
+    FunMod.QPlusBtn.MouseButton1Click:Connect(function() FunMod.QuickPartLength = math.min(200, FunMod.QuickPartLength + 5); syncUI() end)
+    FunMod.QuickSpawnBtn.MouseButton1Click:Connect(function()
+        if not FunMod.CanCreatePart then return end
+        local _, hrp = getCharacter()
+        if not hrp then return end
+        local fl = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+        fl = (fl.Magnitude > 0.05) and fl.Unit or Vector3.new(0, 0, -1)
+        createPartAt(Vector3.new(hrp.Position.X, hrp.Position.Y - 2.9, hrp.Position.Z) + fl * (FunMod.QuickPartLength * 0.5 + 3), FunMod.QuickPartLength)
+    end)
+    FunMod.GlassToggleBtn.MouseButton1Click:Connect(function()
+        FunMod.AddGlassEnclosure = not FunMod.AddGlassEnclosure
+        FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường bao quanh khối: ĐANG BẬT" or "3 Tấm kính/tường bao quanh khối: ĐANG TẮT"
+        local sel = findById(FunMod.SelectedId)
+        if sel then sel.hasEnclosure = FunMod.AddGlassEnclosure; applyEntry(sel) end
+    end)
+    FunMod.HideAllFunBtn.MouseButton1Click:Connect(function()
+        FunMod.HideAll = not FunMod.HideAll
+        if FunMod.HideAll then clearGhost() end
+        FunMod.HideAllFunBtn.Text = FunMod.HideAll and "Ẩn toàn bộ băng chuyền như không tồn tại: ĐANG BẬT" or "Ẩn toàn bộ băng chuyền như không tồn tại: TẮT"
+        refreshAll()
+    end)
+    FunMod.ClearAllFunBtn.MouseButton1Click:Connect(function()
+        while #FunMod.Items > 0 do deleteEntry(FunMod.Items[#FunMod.Items].id) end
+        syncUI()
+    end)
+
+    table.insert(Connections, UserInputService.InputBegan:Connect(function(input, gp)
+        if not Running or gp or listeningBind then return end
+        if input.KeyCode == Enum.KeyCode.Q then toggleQ(); return end
+        if input.KeyCode == Enum.KeyCode.R then rotateR(); return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 and Camera then
+            local mPos = UserInputService:GetMouseLocation()
+            local ray = Camera:ViewportPointToRay(mPos.X, mPos.Y)
+            local inc = RaycastParams.new(); inc.FilterType = Enum.RaycastFilterType.Include; inc.FilterDescendantsInstances = { FunMod.Folder }
+            local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, inc)
+            if hit and hit.Instance then
+                local clicked = findByPart(hit.Instance)
+                if clicked then
+                    FunMod.SelectedId = clicked.id
+                    ScreenGui.Enabled = true
+                    setActiveTab("Fun")
+                    refreshAll(); syncUI(); rebuildList()
+                    return
+                end
+            end
+            if FunMod.CanCreatePart and FunMod.CreateModeActive and not FunMod.HideAll then
+                local wp = rayWorld(ray)
+                if wp then createPartAt(wp, FunMod.DefaultPartLength) end
+            end
+        end
+    end))
+
+    table.insert(Connections, RunService.Heartbeat:Connect(function()
+        if not Running then return end
+        if FunMod.CanCreatePart and FunMod.CreateModeActive and not FunMod.HideAll and Camera then
+            local mPos = UserInputService:GetMouseLocation()
+            local wp = rayWorld(Camera:ViewportPointToRay(mPos.X, mPos.Y))
+            if wp then
+                if not FunMod.GhostPart then
+                    FunMod.GhostPart = Instance.new("Part"); FunMod.GhostPart.Anchored = true; FunMod.GhostPart.CanCollide = false; FunMod.GhostPart.CanTouch = false; FunMod.GhostPart.CanQuery = false
+                    FunMod.GhostPart.Material = Enum.Material.Neon; FunMod.GhostPart.Color = Color3.fromRGB(56, 189, 248); FunMod.GhostPart.Transparency = 0.55; FunMod.GhostPart.Parent = FunMod.Folder
+                end
+                if not FunMod.GhostHead then FunMod.GhostHead = makeMarker("A (ĐẦU)", Color3.fromRGB(74, 222, 128)) end
+                if not FunMod.GhostTail then FunMod.GhostTail = makeMarker("B (ĐUÔI)", Color3.fromRGB(251, 146, 60)) end
+                local tmp = { cf = CFrame.new(wp.X, wp.Y, wp.Z) * CFrame.Angles(0, math.rad(FunMod.YawDeg), 0), length = FunMod.DefaultPartLength, width = FunMod.PartWidth, thickness = FunMod.PartThickness }
+                FunMod.GhostPart.Size = Vector3.new(tmp.width, math.max(0.25, tmp.thickness), tmp.length)
+                FunMod.GhostPart.CFrame = tmp.cf * CFrame.new(0, tmp.thickness * 0.5, 0)
+                local hP, tP = headTail(tmp)
+                FunMod.GhostHead.CFrame = CFrame.new(hP + Vector3.new(0, 0.5, 0))
+                FunMod.GhostTail.CFrame = CFrame.new(tP + Vector3.new(0, 0.5, 0))
+            else
+                clearGhost()
+            end
+        else
+            clearGhost()
+        end
+
+        if FunMod.HideAll or #FunMod.Items == 0 then return end
+        local _, hrp, hum = getCharacter()
+        DroppedItemsFolder = DroppedItemsFolder or workspace:FindFirstChild("DroppedItems")
+
+        for _, e in ipairs(FunMod.Items) do
+            local p = e.floorPart
+            if p and p.Parent then
+                local dir = p.CFrame.LookVector
+                p.AssemblyLinearVelocity = dir * e.speed
+                if hrp and hum and hum.Health > 0 then
+                    local rel = p.CFrame:PointToObjectSpace(hrp.Position)
+                    if math.abs(rel.X) <= (p.Size.X * 0.5 + 1.0) and math.abs(rel.Z) <= (p.Size.Z * 0.5 + 1.0) then
+                        local dy = rel.Y - (p.Size.Y * 0.5)
+                        if dy >= -1.0 and dy <= (e.wallHeight + 3.0) then
+                            local fd = Vector3.new(dir.X, 0, dir.Z)
+                            if fd.Magnitude > 0.01 then
+                                fd = fd.Unit; hum:Move(fd, false)
+                                hrp.AssemblyLinearVelocity = Vector3.new(fd.X * e.speed, hrp.AssemblyLinearVelocity.Y, fd.Z * e.speed)
+                            end
+                        end
+                    end
+                end
+                if DroppedItemsFolder then
+                    for _, item in ipairs(DroppedItemsFolder:GetChildren()) do
+                        local ip = item:IsA("BasePart") and item or item:FindFirstChildWhichIsA("BasePart", true)
+                        if ip and not ip.Anchored then
+                            local rel = p.CFrame:PointToObjectSpace(ip.Position)
+                            if math.abs(rel.X) <= (p.Size.X * 0.5 + 0.8) and math.abs(rel.Z) <= (p.Size.Z * 0.5 + 0.8) then
+                                local dy = rel.Y - (p.Size.Y * 0.5)
+                                if dy >= -0.8 and dy <= (e.wallHeight + 1.5) then
+                                    pcall(function() if typeof(ip.SetNetworkOwner) == "function" then ip:SetNetworkOwner(LocalPlayer) end end)
+                                    local v = dir * e.speed
+                                    ip.AssemblyLinearVelocity = Vector3.new(v.X, math.max(ip.AssemblyLinearVelocity.Y, -2.0), v.Z)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end))
+
+    rebuildList()
+    syncUI()
+end)()
+end
 -- // DỌN DẸP //
 local function cleanup()
     Running = false
@@ -3465,6 +4277,7 @@ local function cleanup()
         pcall(function() conn:Disconnect() end)
     end
     table.clear(Connections)
+    if typeof(getgenv().SAR_FunCleanup) == "function" then pcall(getgenv().SAR_FunCleanup) end
     if ZoneVisualsFolder and ZoneVisualsFolder.Parent then
         pcall(function() ZoneVisualsFolder:Destroy() end)
     end
@@ -3481,4 +4294,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v43] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v48] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
