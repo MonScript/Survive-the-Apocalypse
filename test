@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v50.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
+-- SAR_Hub_v51.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
 --                     + Keep Zone Exclusion Only (All Items / Selected Categories)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -39,7 +39,7 @@ local DEFAULT_CONFIG = {
     LootByCategory = false,
     NoBackpackMode = false,
     PickupRadius = 28,
-    PickupDelay = 0.08,
+    PickupDelay = 0.04,
     UsePickUpRemote = true,
     UseBackpackRemote = true,
     UseTouch = true,
@@ -1339,7 +1339,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v50  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v51  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -2527,7 +2527,7 @@ end
 local function executePickup(item, part, hrp)
     local now = os.clock()
     local isFuel = isFuelObject(item)
-    local cooldown = isFuel and 0.45 or 0.14
+    local cooldown = isFuel and 0.18 or 0.06
     if recentItemAttempt[item] and (now - recentItemAttempt[item]) < cooldown then
         return
     end
@@ -2606,13 +2606,13 @@ task.spawn(function()
                     if part and part.Parent then
                         local dist = (hrp.Position - part.Position).Magnitude
                         local spawnedAt = droppedItemSpawnedAt[item]
-                        local isJustDroppedNearPlayer = spawnedAt and (nowLoop - spawnedAt) < 1.0 and dist < 8
+                        local isJustDroppedNearPlayer = spawnedAt and (nowLoop - spawnedAt) < 0.75 and dist < 6
                         if dist <= cfg.PickupRadius and not isJustDroppedNearPlayer and shouldLootObject(item, part) then
                             executePickup(item, part, hrp)
                             batchCount = batchCount + 1
-                            if batchCount >= 12 then
+                            if batchCount >= 20 then
                                 batchCount = 0
-                                task.wait(0.02)
+                                task.wait(0.01)
                             end
                         end
                     end
@@ -3820,32 +3820,65 @@ local _ = (function()
         return p
     end
 
-    local function snapNearby(e)
+    local function snapNearby(e, cursorPos)
         if not FunMod.AutoSnapJoints or not e then return nil end
-        local thresh = math.max(4.5, e.width * 0.65)
+        local thresh = math.max(12.0, e.width * 1.25)
         local h1, t1 = headTail(e)
+        local refPos = cursorPos or e.cf.Position
         local best, bestD = nil, thresh
 
         for _, other in ipairs(FunMod.Items) do
             if other.id ~= e.id and other.floorPart and other.floorPart.Parent then
                 local h2, t2 = headTail(other)
-                local d1 = (t1 - h2).Magnitude
-                if d1 < bestD then bestD = d1; best = { m = "th", target = other, a = h2 } end
-                local d2 = (h1 - t2).Magnitude
-                if d2 < bestD then bestD = d2; best = { m = "ht", target = other, a = t2 } end
+                -- Ưu tiên khớp vào Đầu A (h2) của tấm cũ khi trỏ chuột hoặc đuôi B lại gần
+                local dHead = math.min((t1 - h2).Magnitude, (refPos - h2).Magnitude)
+                if dHead < bestD then
+                    bestD = dHead
+                    best = { m = "th", target = other, a = h2 }
+                end
+                -- Khớp vào Đuôi B (t2) của tấm cũ khi trỏ chuột hoặc đầu A lại gần
+                local dTail = math.min((h1 - t2).Magnitude, (refPos - t2).Magnitude)
+                if dTail < bestD then
+                    bestD = dTail
+                    best = { m = "ht", target = other, a = t2 }
+                end
             end
         end
 
         if best then
             local rot = e.cf.Rotation
+            local dir2 = Vector3.new(rot.LookVector.X, 0, rot.LookVector.Z)
+            dir2 = (dir2.Magnitude > 0.01) and dir2.Unit or Vector3.new(0, 0, -1)
+
+            local otherRot = best.target.cf.Rotation
+            local dir1 = Vector3.new(otherRot.LookVector.X, 0, otherRot.LookVector.Z)
+            dir1 = (dir1.Magnitude > 0.01) and dir1.Unit or Vector3.new(0, 0, -1)
+
             local halfL = e.length * 0.5
-            local yB = best.a.Y - e.thickness * 0.5
-            if best.m == "th" then
-                e.cf = CFrame.new(Vector3.new(best.a.X, yB, best.a.Z) + rot.LookVector * halfL) * rot
-                e.snappedTo = "Khớp B->A " .. best.target.name
+            local yB = best.target.cf.Position.Y
+            local dot = dir1:Dot(dir2)
+            local anchor = Vector3.new(best.a.X, yB, best.a.Z)
+
+            if math.abs(dot) < 0.35 then
+                -- Góc vuông 90°: căn mép khít chữ L không đè lên nhau
+                if best.m == "th" then
+                    local pos = anchor + dir1 * (e.width * 0.5) + dir2 * (halfL - best.target.width * 0.5)
+                    e.cf = CFrame.new(pos) * rot
+                    e.snappedTo = "Khớp góc 90° -> A " .. best.target.name
+                else
+                    local pos = anchor - dir1 * (e.width * 0.5) - dir2 * (halfL - best.target.width * 0.5)
+                    e.cf = CFrame.new(pos) * rot
+                    e.snappedTo = "Khớp góc 90° -> B " .. best.target.name
+                end
             else
-                e.cf = CFrame.new(Vector3.new(best.a.X, yB, best.a.Z) - rot.LookVector * halfL) * rot
-                e.snappedTo = "Khớp A->B " .. best.target.name
+                -- Thẳng hàng: nối khít B -> A hoặc A -> B không chồng đè
+                if best.m == "th" then
+                    e.cf = CFrame.new(anchor + dir2 * halfL) * rot
+                    e.snappedTo = "Khớp B->A " .. best.target.name
+                else
+                    e.cf = CFrame.new(anchor - dir2 * halfL) * rot
+                    e.snappedTo = "Khớp A->B " .. best.target.name
+                end
             end
             return e.snappedTo
         end
@@ -3952,7 +3985,7 @@ local _ = (function()
             FunMod.QuickKeyQBtn.BackgroundColor3 = Color3.fromRGB(2, 132, 199)
         end
         local sel = findById(FunMod.SelectedId)
-        local deg = sel and (sel.yawDeg or FunMod.YawDeg) or FunMod.YawDeg
+        local deg = FunMod.CreateModeActive and FunMod.YawDeg or (sel and (sel.yawDeg or FunMod.YawDeg) or FunMod.YawDeg)
         FunMod.RotateRBtn.Text = string.format("Xoay góc [R]: %d°  |  Mặc định dài cố định: %.1f st", deg, FunMod.DefaultPartLength)
         FunMod.QuickLenValLbl.Text = string.format("Dài khối tạo nhanh: %.1f st", FunMod.QuickPartLength)
         if FunMod.SyncThick then FunMod.SyncThick() end
@@ -4083,7 +4116,7 @@ local _ = (function()
         }
         table.insert(FunMod.Items, e)
         FunMod.SelectedId = id
-        local snapMsg = snapNearby(e)
+        local snapMsg = snapNearby(e, wp)
         applyEntry(e); rebuildList(); syncUI()
         return e, snapMsg
     end
@@ -4104,6 +4137,14 @@ local _ = (function()
             FunMod.StatusLbl.Text = "Tạo Part đang OFF — không thể dùng phím R!"
             return
         end
+        -- Nếu đang bật chế độ tạo [Q]: chỉ xoay tấm Ghost chuẩn bị đặt, KHÔNG xoay tấm đã đặt trước đó
+        if FunMod.CreateModeActive then
+            FunMod.YawDeg = (FunMod.YawDeg + FunMod.RotateStepDeg) % 360
+            syncUI()
+            FunMod.StatusLbl.Text = string.format("Đã xoay hướng đặt mới [R]: %d° (tấm cũ giữ nguyên)", FunMod.YawDeg)
+            return
+        end
+        -- Nếu đã tắt chế độ tạo [Q]: xoay tấm đang được chọn trong danh sách
         FunMod.YawDeg = (FunMod.YawDeg + FunMod.RotateStepDeg) % 360
         local sel = findById(FunMod.SelectedId)
         if sel then
@@ -4186,7 +4227,9 @@ local _ = (function()
                 end
                 if not FunMod.GhostHead then FunMod.GhostHead = makeMarker("A (ĐẦU)", Color3.fromRGB(74, 222, 128)) end
                 if not FunMod.GhostTail then FunMod.GhostTail = makeMarker("B (ĐUÔI)", Color3.fromRGB(251, 146, 60)) end
-                local tmp = { cf = CFrame.new(wp.X, wp.Y, wp.Z) * CFrame.Angles(0, math.rad(FunMod.YawDeg), 0), length = FunMod.DefaultPartLength, width = FunMod.PartWidth, thickness = FunMod.PartThickness }
+                local tmp = { id = -1, cf = CFrame.new(wp.X, wp.Y, wp.Z) * CFrame.Angles(0, math.rad(FunMod.YawDeg), 0), length = FunMod.DefaultPartLength, width = FunMod.PartWidth, thickness = FunMod.PartThickness }
+                local snapped = snapNearby(tmp, wp)
+                FunMod.GhostPart.Color = snapped and Color3.fromRGB(74, 222, 128) or Color3.fromRGB(56, 189, 248)
                 FunMod.GhostPart.Size = Vector3.new(tmp.width, math.max(0.25, tmp.thickness), tmp.length)
                 FunMod.GhostPart.CFrame = tmp.cf * CFrame.new(0, tmp.thickness * 0.5, 0)
                 local hP, tP = headTail(tmp)
@@ -4285,4 +4328,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v50] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v51] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
