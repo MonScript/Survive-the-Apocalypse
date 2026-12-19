@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v51.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
+-- SAR_Hub_v52.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
 --                     + Keep Zone Exclusion Only (All Items / Selected Categories)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -46,14 +46,21 @@ local DEFAULT_CONFIG = {
     UsePrompt = true,
 
     LootCategories = {
-        Food = false,
-        Weapons = false,
-        Medical = false,
-        Scraps = false,
+        Scrap = false,
+        Ammo = false,
         Batteries = false,
+        Guns = false,
+        Melees = false,
+        Throwables = false,
+        Armor = false,
+        Backpacks = false,
+        Medicals = false,
+        Compounds = false,
+        Foods = false,
         Fuels = false,
+        AlienMaterials = false,
+        Tools = false,
         Blueprints = false,
-        Other = false,
     },
     Zones = {},
 
@@ -338,14 +345,21 @@ local ESP_COLORS = {
 }
 
 local LOOT_COLORS = {
-    Food       = ESP_COLORS.Food,
-    Weapons    = ESP_COLORS.Gun,
-    Medical    = ESP_COLORS.Medical,
-    Scraps     = ESP_COLORS.Scrap,
-    Batteries  = ESP_COLORS.Batteries,
-    Fuels      = ESP_COLORS.Fuel,
-    Blueprints = ESP_COLORS.Blueprints,
-    Other      = ESP_COLORS.Utilities,
+    Scrap          = ESP_COLORS.Scrap,
+    Ammo           = ESP_COLORS.Ammo,
+    Batteries      = ESP_COLORS.Batteries,
+    Guns           = ESP_COLORS.Gun,
+    Melees         = ESP_COLORS.Melee,
+    Throwables     = Color3.fromRGB(251, 113, 133),
+    Armor          = ESP_COLORS.Armor,
+    Backpacks      = Color3.fromRGB(168, 162, 255),
+    Medicals       = ESP_COLORS.Medical,
+    Compounds      = Color3.fromRGB(52, 211, 153),
+    Foods          = ESP_COLORS.Food,
+    Fuels          = ESP_COLORS.Fuel,
+    AlienMaterials = Color3.fromRGB(217, 70, 239),
+    Tools          = ESP_COLORS.Utilities,
+    Blueprints     = ESP_COLORS.Blueprints,
 }
 
 local KEYWORDS = {
@@ -353,66 +367,83 @@ local KEYWORDS = {
         "fuel", "regular fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
         "jerrycan", "kerosene", "propane", "butane", "ethanol", "biofuel", "jet fuel"
     },
+    AlienMaterials = {
+        "yellow alien crystal", "blue alien crystal", "green alien crystal",
+        "purple alien crystal", "orange alien crystal", "alien crystal",
+        "alien component", "alien material", "alien scrap", "alien core",
+        "dark matter", "uranium"
+    },
     Blueprints = {
-        "blueprint", "landmine", "barbed wire", "bear trap", "spike trap",
+        "blueprint", "barbed wire", "landmine", "electric fence", "bear trap", "spike trap",
         "turret blueprint", "generator blueprint", "workbench blueprint", "wall blueprint",
         "tesla coil blueprint", "bản vẽ"
     },
     Batteries = {
-        "battery", "battery pack", "car battery", "large battery", "super battery",
-        "alien battery", "power cell", "energy cell", "gói pin", "pin", "cell"
-    },
-    Scrap = {
-        "scrap", "scraps", "screws", "screw", "metal", "refined metal", "metal sheet",
-        "wood", "plank", "log", "stone", "rock", "iron", "steel", "copper",
-        "copper wire", "cloth", "fabric", "wire", "tape", "gear", "spring", "pipe",
-        "bolt", "nail", "dumbell", "dumbbell", "bucket", "tray", "spatula",
-        "exhaust pipe", "satellite dish", "watch", "ac", "reactor component",
-        "tv", "circuit board", "motherboard", "microchip", "engine part",
-        "alien material", "alien scrap", "alien core", "alien crystal", "dark matter", "uranium"
-    },
-    Medical = {
-        "medkit", "advanced medkit", "first aid", "bandage", "compound r",
-        "compound s", "compound i", "recovery compound", "compound", "stimpack",
-        "adrenaline", "radiation pill", "syringe", "painkiller", "pill",
-        "antidote", "vaccine", "blood", "heal", "medical"
-    },
-    Food = {
-        "bloxiade", "bloxy cola", "cola", "soda", "water", "water bottle", "juice",
-        "drink", "food", "bread", "apple", "meat", "cooked meat", "raw meat",
-        "steak", "burger", "pizza", "soup", "beans", "can of beans", "snack",
-        "energy bar", "ration", "ration pack", "berry", "carrot", "mre", "chips"
-    },
-    Armor = {
-        "armor", "light armor", "medium armor", "heavy armor", "riot armor",
-        "military armor", "hazmat suit", "helmet", "vest", "kevlar", "riot shield"
+        "battery pack", "battery", "car battery", "large battery", "super battery",
+        "alien battery", "power cell", "energy cell", "gói pin", "cell"
     },
     Ammo = {
-        "ammo", "pistol ammo", "medium ammo", "long ammo", "heavy ammo",
-        "sniper ammo", "explosive ammo", "shells", "ammo box", "bullet", "arrow"
+        "ammo box", "pistol ammo", "medium ammo", "long ammo", "heavy ammo",
+        "sniper ammo", "explosive ammo", "shells", "ammo", "bullet", "arrow"
     },
-    Gun = {
-        "ak", "ak-47", "ar", "m4", "scar", "mp5", "uzi", "mac", "p90", "combat smg",
-        "submachine gun", "assault rifle", "aa-12", "shotgun", "auto shotgun",
-        "double barrel", "sniper", "awp", "barrett", "hunting rifle", "rifle",
-        "pistol", "deagle", "glock", "revolver", "smg", "lmg", "machine gun",
-        "minigun", "gun", "crossbow", "explosive crossbow", "rpg", "launcher",
-        "rocket launcher", "flamethrower", "plasma rifle", "railgun", "laser rifle"
+    Medicals = {
+        "advanced medkit", "medkit", "bandage", "first aid"
     },
-    Melee = {
-        "tear gas", "grenade", "smoke grenade", "flashbang", "molotov",
-        "pipe bomb", "dynamite", "c4", "scythe", "bat", "spiked bat", "crowbar",
-        "knife", "machete", "cleaver", "chainsaw", "katana", "sword", "axe",
-        "hatchet", "fire axe", "hammer", "sledgehammer", "pickaxe", "shovel",
-        "lead pipe", "pipe", "dagger", "spear", "melee", "pan", "club", "wrench",
-        "scorchlade", "scorchblade", "stalk", "bloodthirster"
+    Compounds = {
+        "compound r", "compound i", "compound s", "recovery compound", "compound",
+        "stimpack", "adrenaline", "radiation pill", "syringe", "painkiller",
+        "antidote", "vaccine"
     },
-    Utilities = {
-        "gas mask", "backpack", "good backpack", "great backpack", "small backpack",
-        "military backpack", "bag", "basic turret", "heavy turret", "vehicle storage",
-        "self-repair device", "plow", "upgrade hammer", "night vision", "flashlight",
-        "binoculars", "radar", "repair kit", "car engine", "car wheel"
-    }
+    Foods = {
+        "golden carrot", "carrot", "bloxy cola", "bloxiade", "chips", "beans",
+        "can of beans", "mre", "birthday cake", "cake", "cola", "soda",
+        "water bottle", "water", "juice", "food", "bread", "apple", "meat",
+        "steak", "burger", "pizza", "soup", "snack", "energy bar", "ration", "berry"
+    },
+    Backpacks = {
+        "basic backpack", "default backpack", "good backpack", "great backpack",
+        "small backpack", "military backpack", "backpack"
+    },
+    Armor = {
+        "light armor", "medium armor", "heavy armor", "power armor", "riot armor",
+        "military armor", "armor", "gas mask", "birthday hat", "hazmat suit",
+        "helmet", "vest", "kevlar"
+    },
+    Tools = {
+        "repair hammer", "upgrade hammer", "wrench", "military keycard", "keycard",
+        "basic turret", "heavy turret", "vehicle storage", "self-repair device",
+        "plow", "night vision", "flashlight", "binoculars", "radar", "repair kit",
+        "car engine", "car wheel"
+    },
+    Throwables = {
+        "tear gas", "smoke grenade", "flashbang", "molotov", "pipe bomb",
+        "dynamite", "c4", "acid potion", "ice potion", "weakening potion", "grenade"
+    },
+    Guns = {
+        "grenade launcher", "rocket launcher", "explosive crossbow", "ion shotgun",
+        "freeze ray", "ray gun", "railgun", "flamethrower", "tactical shield",
+        "heavy revolver", "heavy sniper", "desert eagle", "combat smg", "assault rifle",
+        "double barrel", "auto shotgun", "submachine gun", "hunting rifle", "machine gun",
+        "plasma rifle", "laser rifle", "ak-47", "ak 47", "aa-12", "aa 12",
+        "medigun", "minigun", "shotgun", "revolver", "pistol", "deagle", "glock",
+        "rifle", "sniper", "svd", "uzi", "smg", "lmg", "scar", "mp5", "p90",
+        "crossbow", "launcher", "gun"
+    },
+    Melees = {
+        "energy blade", "power hammer", "dark scythe", "scorchblade", "scorchlade",
+        "spiked bat", "fire axe", "riot shield", "sledgehammer", "bloodthirster",
+        "chainsaw", "trident", "katana", "crowbar", "hatchet", "scythe", "mace",
+        "machete", "cleaver", "pickaxe", "shovel", "lead pipe", "dagger", "spear",
+        "knife", "sword", "hammer", "axe", "bat", "club", "pan", "melee"
+    },
+    Scrap = {
+        "reactor component", "refined metal", "exhaust pipe", "exhaustpipe",
+        "satellite dish", "metal sheet", "copper wire", "circuit board",
+        "motherboard", "microchip", "engine part", "screws", "screw", "scraps", "scrap",
+        "tray", "spatula", "dumbell", "dumbbell", "bucket", "watch", "tv", "ac",
+        "metal", "wood", "plank", "log", "stone", "rock", "iron", "steel", "copper",
+        "cloth", "fabric", "wire", "tape", "gear", "spring", "pipe", "bolt", "nail"
+    },
 }
 
 local function matchKeywordList(lowerName, listKey)
@@ -433,62 +464,95 @@ local function isFuelObject(itemObj)
     return itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel")
 end
 
-local function classifyDetailedItem(itemObj)
-    if not itemObj then return "Utilities", ESP_COLORS.Utilities end
+local function classifyWikiCategory(itemObj)
+    if not itemObj then return "Tools" end
     local lowerName = string.lower(tostring(itemObj.Name or ""))
     local itemTypeAttr = string.lower(tostring(itemObj:GetAttribute("ItemType") or ""))
     local toolTypeAttr = string.lower(tostring(itemObj:GetAttribute("ToolType") or ""))
     local attachTypeAttr = string.lower(tostring(itemObj:GetAttribute("AttachmentType") or ""))
 
+    -- 1. Fuels (ưu tiên tuyệt đối để luôn dùng cơ chế AdjustBackpack riêng)
     if itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel") then
-        return "Fuel", ESP_COLORS.Fuel
+        return "Fuels"
     end
+    -- 2. Alien Materials (kiểm tra trước Scrap để Alien Crystal / Alien Component không bị lẫn vào Scrap)
+    if matchKeywordList(lowerName, "AlienMaterials") then
+        return "AlienMaterials"
+    end
+    -- 3. Blueprints
     if toolTypeAttr == "blueprint" or matchKeywordList(lowerName, "Blueprints") then
-        return "Blueprints", ESP_COLORS.Blueprints
+        return "Blueprints"
     end
+    -- 4. Batteries
     if matchKeywordList(lowerName, "Batteries") then
-        return "Batteries", ESP_COLORS.Batteries
+        return "Batteries"
     end
-    if itemTypeAttr == "resource" or matchKeywordList(lowerName, "Scrap") then
-        return "Scrap", ESP_COLORS.Scrap
-    end
-    if toolTypeAttr == "medical" or matchKeywordList(lowerName, "Medical") then
-        return "Medical", ESP_COLORS.Medical
-    end
-    if itemTypeAttr == "food" or matchKeywordList(lowerName, "Food") then
-        return "Food", ESP_COLORS.Food
-    end
-    if itemTypeAttr == "armor" or matchKeywordList(lowerName, "Armor") then
-        return "Armor", ESP_COLORS.Armor
-    end
+    -- 5. Ammo (kiểm tra trước Guns để Pistol Ammo không bị nhận nhầm là Pistol)
     if itemTypeAttr == "ammo" or matchKeywordList(lowerName, "Ammo") then
-        return "Ammo", ESP_COLORS.Ammo
+        return "Ammo"
     end
-    if toolTypeAttr == "gun" or matchKeywordList(lowerName, "Gun") then
-        return "Gun", ESP_COLORS.Gun
+    -- 6. Medicals (riêng biệt: Medkit, Advanced Medkit, Bandage)
+    if matchKeywordList(lowerName, "Medicals") then
+        return "Medicals"
     end
-    if toolTypeAttr == "melee" or toolTypeAttr == "throwable" or matchKeywordList(lowerName, "Melee") then
-        return "Melee", ESP_COLORS.Melee
+    -- 7. Compounds (riêng biệt: Compound R/I/S, Recovery Compound...)
+    if matchKeywordList(lowerName, "Compounds") or toolTypeAttr == "medical" then
+        return "Compounds"
     end
-    if itemTypeAttr == "gasmask" or toolTypeAttr == "backpack" or toolTypeAttr == "carattachment" or toolTypeAttr == "upgradehammer" or attachTypeAttr ~= "" or matchKeywordList(lowerName, "Utilities") then
-        return "Utilities", ESP_COLORS.Utilities
+    -- 8. Foods
+    if itemTypeAttr == "food" or matchKeywordList(lowerName, "Foods") then
+        return "Foods"
+    end
+    -- 9. Backpacks
+    if toolTypeAttr == "backpack" or matchKeywordList(lowerName, "Backpacks") then
+        return "Backpacks"
+    end
+    -- 10. Armor & Wearables (Light/Medium/Heavy/Power Armor, Gas Mask, Birthday Hat)
+    if itemTypeAttr == "armor" or itemTypeAttr == "gasmask" or matchKeywordList(lowerName, "Armor") then
+        return "Armor"
+    end
+    -- 11. Tools (kiểm tra trước Melees để Repair Hammer / Wrench không bị nhận nhầm thành Melee)
+    if toolTypeAttr == "carattachment" or toolTypeAttr == "upgradehammer" or attachTypeAttr ~= "" or matchKeywordList(lowerName, "Tools") then
+        return "Tools"
+    end
+    -- 12. Guns (kiểm tra trước Throwables để Grenade Launcher thuộc Guns thay vì Throwables)
+    if toolTypeAttr == "gun" or matchKeywordList(lowerName, "Guns") then
+        return "Guns"
+    end
+    -- 13. Throwables
+    if toolTypeAttr == "throwable" or matchKeywordList(lowerName, "Throwables") then
+        return "Throwables"
+    end
+    -- 14. Melees
+    if toolTypeAttr == "melee" or matchKeywordList(lowerName, "Melees") then
+        return "Melees"
+    end
+    -- 15. Scrap
+    if itemTypeAttr == "resource" or matchKeywordList(lowerName, "Scrap") then
+        return "Scrap"
     end
 
+    return "Tools"
+end
+
+local function classifyDetailedItem(itemObj)
+    local wikiCat = classifyWikiCategory(itemObj)
+    if wikiCat == "Fuels" then return "Fuel", ESP_COLORS.Fuel end
+    if wikiCat == "Blueprints" then return "Blueprints", ESP_COLORS.Blueprints end
+    if wikiCat == "Batteries" then return "Batteries", ESP_COLORS.Batteries end
+    if wikiCat == "Scrap" or wikiCat == "AlienMaterials" then return "Scrap", ESP_COLORS.Scrap end
+    if wikiCat == "Medicals" or wikiCat == "Compounds" then return "Medical", ESP_COLORS.Medical end
+    if wikiCat == "Foods" then return "Food", ESP_COLORS.Food end
+    if wikiCat == "Armor" then return "Armor", ESP_COLORS.Armor end
+    if wikiCat == "Ammo" then return "Ammo", ESP_COLORS.Ammo end
+    if wikiCat == "Guns" then return "Gun", ESP_COLORS.Gun end
+    if wikiCat == "Melees" or wikiCat == "Throwables" then return "Melee", ESP_COLORS.Melee end
     return "Utilities", ESP_COLORS.Utilities
 end
 
 local function classifyLootCategory(itemObj)
-    if isFuelObject(itemObj) then
-        return "Fuels", ESP_COLORS.Fuel
-    end
-    local espCat, col = classifyDetailedItem(itemObj)
-    if espCat == "Scrap" then return "Scraps", col end
-    if espCat == "Batteries" then return "Batteries", col end
-    if espCat == "Food" then return "Food", col end
-    if espCat == "Medical" then return "Medical", col end
-    if espCat == "Blueprints" then return "Blueprints", col end
-    if espCat == "Gun" or espCat == "Melee" then return "Weapons", col end
-    return "Other", col
+    local wikiCat = classifyWikiCategory(itemObj)
+    return wikiCat, (LOOT_COLORS[wikiCat] or ESP_COLORS.Utilities)
 end
 
 -- // NHÂN VẬT & BALO //
@@ -1339,7 +1403,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v51  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v52  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1691,16 +1755,23 @@ bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", 
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 150, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.02, 1.0, 0.02, "s")
 
-addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (KHÔNG CẦN BALO | KHÔNG GIỚI HẠN 10X | GIỮ VÙNG CẤM ZONE)")
+addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC CHUẨN WIKI (CHỌN MỤC NÀO CHỈ LOOT ĐÚNG ITEM MỤC ĐÓ)")
 local lootCatDefs = {
-    { key = "Food",       label = "Đồ ăn (Food, Water, MRE, Beans...)" },
-    { key = "Weapons",    label = "Vũ khí (Gun + Melee + Tear Gas / Grenade...)" },
-    { key = "Medical",    label = "Máu (Medkit, Bandage, Compounds...)" },
-    { key = "Scraps",     label = "Phế liệu (Scraps, Screws, Metal, Alien...)" },
-    { key = "Batteries",  label = "Pin (Batteries, Battery Pack, Cells...)" },
-    { key = "Fuels",      label = "Nhiên liệu (Regular/Refined/Nuclear Fuel, Gasoline, Jerrycan...)" },
-    { key = "Blueprints", label = "Bản vẽ (Blueprints, Landmine, Barbed Wire, Bear Trap)" },
-    { key = "Other",      label = "Khác (Ammo, Gas Mask, Armor, Backpacks, Tools)" },
+    { key = "Medicals",       label = "Medkit & Hồi máu (Medkit, Advanced Medkit, Bandage)" },
+    { key = "Compounds",      label = "Compounds (Compound R, Compound I, Compound S, Recovery)" },
+    { key = "Foods",          label = "Foods (Carrot, Golden Carrot, Bloxy Cola, Bloxiade, Chips, Beans, MRE)" },
+    { key = "Fuels",          label = "Fuels (Fuel, Refined Fuel, Nuclear Fuel - Cơ chế AdjustBackpack)" },
+    { key = "Scrap",          label = "Scrap (Screws, Scrap, Tray, Spatula, Refined Metal, Watch, TV, AC...)" },
+    { key = "Batteries",      label = "Batteries (Battery, Battery Pack, Power Cell...)" },
+    { key = "AlienMaterials", label = "Alien Materials (Yellow/Blue/Green/Purple/Orange Crystal, Alien Component)" },
+    { key = "Ammo",           label = "Ammo (Pistol, Medium, Long, Shells, Ammo Box)" },
+    { key = "Guns",           label = "Guns (Pistol, AK-47, Shotgun, Sniper, AA-12, LMG, Ray Gun, Flamethrower...)" },
+    { key = "Melees",         label = "Melees (Bat, Knife, Crowbar, Katana, Fire Axe, Chainsaw, Energy Blade...)" },
+    { key = "Throwables",     label = "Throwables (Grenade, Molotov, Tear Gas, Flashbang, Pipe Bomb, C4, Potions)" },
+    { key = "Armor",          label = "Armor & Wearables (Light/Medium/Heavy/Power Armor, Gas Mask, Birthday Hat)" },
+    { key = "Backpacks",      label = "Backpacks (Basic/Default Backpack, Good Backpack, Great Backpack)" },
+    { key = "Tools",          label = "Tools (Repair Hammer, Upgrade Hammer, Wrench, Military Keycard...)" },
+    { key = "Blueprints",     label = "Blueprints (Barbed Wire, Landmine, Electric Fence, Bear Trap...)" },
 }
 
 for _, info in ipairs(lootCatDefs) do
@@ -2345,8 +2416,8 @@ local funUIOk, funUIError = pcall(function()
     Instance.new("UICorner", qAdd).CornerRadius = UDim.new(0, 6)
     FunMod.QPlusBtn = qAdd
 
-    addSectionHeader(FunPage, "2. KHUNG 3 TẤM KÍNH / TƯỜNG (2 CẠNH + PHÍA TRÊN)")
-    FunMod.GlassToggleBtn = addButton(FunPage, "3 Tấm kính/tường bao quanh khối: ĐANG BẬT", function() end)
+    addSectionHeader(FunPage, "2. KHUNG 3 TẤM KÍNH / TƯỜNG (ÁP DỤNG CHO TẤT CẢ PART ĐÃ LƯU)")
+    FunMod.GlassToggleBtn = addButton(FunPage, "3 Tấm kính/tường (Tất cả Part): ĐANG BẬT", function() end)
 
     addSectionHeader(FunPage, "3. TINH CHỈNH DÀY / MỎNG / RỘNG / CAO / TỐC ĐỘ PART")
     local function addFunStep(label, propKey, minVal, maxVal, step, fmtStr)
@@ -4045,8 +4116,6 @@ local _ = (function()
 
             bSel.MouseButton1Click:Connect(function()
                 FunMod.SelectedId = e.id
-                FunMod.AddGlassEnclosure = e.hasEnclosure
-                FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường bao quanh khối: ĐANG BẬT" or "3 Tấm kính/tường bao quanh khối: ĐANG TẮT"
                 refreshAll(); syncUI(); rebuildList()
             end)
 
@@ -4174,9 +4243,11 @@ local _ = (function()
     end)
     FunMod.GlassToggleBtn.MouseButton1Click:Connect(function()
         FunMod.AddGlassEnclosure = not FunMod.AddGlassEnclosure
-        FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường bao quanh khối: ĐANG BẬT" or "3 Tấm kính/tường bao quanh khối: ĐANG TẮT"
-        local sel = findById(FunMod.SelectedId)
-        if sel then sel.hasEnclosure = FunMod.AddGlassEnclosure; applyEntry(sel) end
+        FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường (Tất cả Part): ĐANG BẬT" or "3 Tấm kính/tường (Tất cả Part): ĐANG TẮT"
+        for _, entry in ipairs(FunMod.Items) do
+            entry.hasEnclosure = FunMod.AddGlassEnclosure
+        end
+        refreshAll()
     end)
     FunMod.HideAllFunBtn.MouseButton1Click:Connect(function()
         FunMod.HideAll = not FunMod.HideAll
@@ -4328,4 +4399,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v51] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v52] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
