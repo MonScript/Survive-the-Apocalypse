@@ -1,6 +1,6 @@
 -- ============================================================================
--- SAR_Hub_v47.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (No Fuel)
---                     + Fixed 10x Limit & Owned Check (Armor / Backpacks / Gas Mask)
+-- SAR_Hub_v53.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
+--                     + Keep Zone Exclusion Only (All Items / Selected Categories)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
 -- Game: Survive the Apocalypse (PlaceId: 80541014082159)
@@ -39,20 +39,28 @@ local DEFAULT_CONFIG = {
     LootByCategory = false,
     NoBackpackMode = false,
     PickupRadius = 28,
-    PickupDelay = 0.08,
+    PickupDelay = 0.04,
     UsePickUpRemote = true,
     UseBackpackRemote = true,
     UseTouch = true,
     UsePrompt = true,
 
     LootCategories = {
-        Food = false,
-        Weapons = false,
-        Medical = false,
-        Scraps = false,
+        Scrap = false,
+        Ammo = false,
         Batteries = false,
+        Guns = false,
+        Melees = false,
+        Throwables = false,
+        Armor = false,
+        Backpacks = false,
+        Medicals = false,
+        Compounds = false,
+        Foods = false,
+        Fuels = false,
+        AlienMaterials = false,
+        Tools = false,
         Blueprints = false,
-        Other = false,
     },
     Zones = {},
 
@@ -208,34 +216,13 @@ local function isLimitedEquipAlreadyOwned(group)
     return false
 end
 
-local function isLimitedEquipBlocked(obj)
-    if not obj then return false end
-    if BlacklistedEquipInstances[obj] then
-        return true
-    end
-    local group = getLimitedEquipGroup(obj)
-    if not group then
-        return false
-    end
-    if isLimitedEquipAlreadyOwned(group) then
-        BlacklistedEquipInstances[obj] = true
-        return true
-    end
-    if (LimitedPickupCount[group] or 0) >= MAX_LIMITED_PICKUPS then
-        BlacklistedEquipInstances[obj] = true
-        return true
-    end
+local function isLimitedEquipBlocked(_obj)
+    -- Đã loại bỏ hoàn toàn chặn đồ giới hạn 10x & kiểm tra sở hữu theo yêu cầu
     return false
 end
 
-local function recordLimitedEquipAttempt(obj)
-    local group = getLimitedEquipGroup(obj)
-    if not group then return end
-    local nextCount = (LimitedPickupCount[group] or 0) + 1
-    LimitedPickupCount[group] = nextCount
-    if nextCount >= MAX_LIMITED_PICKUPS then
-        BlacklistedEquipInstances[obj] = true
-    end
+local function recordLimitedEquipAttempt(_obj)
+    -- Đã loại bỏ đếm giới hạn 10x
 end
 
 -- // LƯU / TẢI SETTINGS THEO USERPLAYER //
@@ -358,80 +345,105 @@ local ESP_COLORS = {
 }
 
 local LOOT_COLORS = {
-    Food       = ESP_COLORS.Food,
-    Weapons    = ESP_COLORS.Gun,
-    Medical    = ESP_COLORS.Medical,
-    Scraps     = ESP_COLORS.Scrap,
-    Batteries  = ESP_COLORS.Batteries,
-    Blueprints = ESP_COLORS.Blueprints,
-    Other      = ESP_COLORS.Utilities,
+    Scrap          = ESP_COLORS.Scrap,
+    Ammo           = ESP_COLORS.Ammo,
+    Batteries      = ESP_COLORS.Batteries,
+    Guns           = ESP_COLORS.Gun,
+    Melees         = ESP_COLORS.Melee,
+    Throwables     = Color3.fromRGB(251, 113, 133),
+    Armor          = ESP_COLORS.Armor,
+    Backpacks      = Color3.fromRGB(168, 162, 255),
+    Medicals       = ESP_COLORS.Medical,
+    Compounds      = Color3.fromRGB(52, 211, 153),
+    Foods          = ESP_COLORS.Food,
+    Fuels          = ESP_COLORS.Fuel,
+    AlienMaterials = Color3.fromRGB(217, 70, 239),
+    Tools          = ESP_COLORS.Utilities,
+    Blueprints     = ESP_COLORS.Blueprints,
 }
 
 local KEYWORDS = {
     Fuel = {
-        "fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
+        "fuel", "regular fuel", "refined fuel", "nuclear fuel", "gasoline", "petrol", "diesel",
         "jerrycan", "kerosene", "propane", "butane", "ethanol", "biofuel", "jet fuel"
     },
+    AlienMaterials = {
+        "yellow alien crystal", "blue alien crystal", "green alien crystal",
+        "purple alien crystal", "orange alien crystal", "alien crystal",
+        "alien component", "alien material", "alien scrap", "alien core",
+        "dark matter", "uranium"
+    },
     Blueprints = {
-        "blueprint", "landmine", "barbed wire", "bear trap", "spike trap",
+        "blueprint", "barbed wire", "landmine", "electric fence", "bear trap", "spike trap",
         "turret blueprint", "generator blueprint", "workbench blueprint", "wall blueprint",
         "tesla coil blueprint", "bản vẽ"
     },
     Batteries = {
-        "battery", "battery pack", "car battery", "large battery", "super battery",
-        "alien battery", "power cell", "energy cell", "gói pin", "pin", "cell"
-    },
-    Scrap = {
-        "scrap", "scraps", "screws", "screw", "metal", "refined metal", "metal sheet",
-        "wood", "plank", "log", "stone", "rock", "iron", "steel", "copper",
-        "copper wire", "cloth", "fabric", "wire", "tape", "gear", "spring", "pipe",
-        "bolt", "nail", "dumbell", "dumbbell", "bucket", "tray", "spatula",
-        "exhaust pipe", "satellite dish", "watch", "ac", "reactor component",
-        "tv", "circuit board", "motherboard", "microchip", "engine part",
-        "alien material", "alien scrap", "alien core", "alien crystal", "dark matter", "uranium"
-    },
-    Medical = {
-        "medkit", "advanced medkit", "first aid", "bandage", "compound r",
-        "compound s", "compound i", "recovery compound", "compound", "stimpack",
-        "adrenaline", "radiation pill", "syringe", "painkiller", "pill",
-        "antidote", "vaccine", "blood", "heal", "medical"
-    },
-    Food = {
-        "bloxiade", "bloxy cola", "cola", "soda", "water", "water bottle", "juice",
-        "drink", "food", "bread", "apple", "meat", "cooked meat", "raw meat",
-        "steak", "burger", "pizza", "soup", "beans", "can of beans", "snack",
-        "energy bar", "ration", "ration pack", "berry", "carrot", "mre", "chips"
-    },
-    Armor = {
-        "armor", "light armor", "medium armor", "heavy armor", "riot armor",
-        "military armor", "hazmat suit", "helmet", "vest", "kevlar", "riot shield"
+        "battery pack", "battery", "car battery", "large battery", "super battery",
+        "alien battery", "power cell", "energy cell", "gói pin", "cell"
     },
     Ammo = {
-        "ammo", "pistol ammo", "medium ammo", "long ammo", "heavy ammo",
-        "sniper ammo", "explosive ammo", "shells", "ammo box", "bullet", "arrow"
+        "ammo box", "pistol ammo", "medium ammo", "long ammo", "heavy ammo",
+        "sniper ammo", "explosive ammo", "shells", "ammo", "bullet", "arrow"
     },
-    Gun = {
-        "ak", "ak-47", "ar", "m4", "scar", "mp5", "uzi", "mac", "p90", "combat smg",
-        "submachine gun", "assault rifle", "aa-12", "shotgun", "auto shotgun",
-        "double barrel", "sniper", "awp", "barrett", "hunting rifle", "rifle",
-        "pistol", "deagle", "glock", "revolver", "smg", "lmg", "machine gun",
-        "minigun", "gun", "crossbow", "explosive crossbow", "rpg", "launcher",
-        "rocket launcher", "flamethrower", "plasma rifle", "railgun", "laser rifle"
+    Medicals = {
+        "advanced medkit", "medkit", "bandage", "first aid"
     },
-    Melee = {
-        "tear gas", "grenade", "smoke grenade", "flashbang", "molotov",
-        "pipe bomb", "dynamite", "c4", "scythe", "bat", "spiked bat", "crowbar",
-        "knife", "machete", "cleaver", "chainsaw", "katana", "sword", "axe",
-        "hatchet", "fire axe", "hammer", "sledgehammer", "pickaxe", "shovel",
-        "lead pipe", "pipe", "dagger", "spear", "melee", "pan", "club", "wrench",
-        "scorchlade", "scorchblade", "stalk", "bloodthirster"
+    Compounds = {
+        "compound r", "compound i", "compound s", "recovery compound", "compound",
+        "stimpack", "adrenaline", "radiation pill", "syringe", "painkiller",
+        "antidote", "vaccine"
     },
-    Utilities = {
-        "gas mask", "backpack", "good backpack", "great backpack", "small backpack",
-        "military backpack", "bag", "basic turret", "heavy turret", "vehicle storage",
-        "self-repair device", "plow", "upgrade hammer", "night vision", "flashlight",
-        "binoculars", "radar", "repair kit", "car engine", "car wheel"
-    }
+    Foods = {
+        "golden carrot", "carrot", "bloxy cola", "bloxiade", "chips", "beans",
+        "can of beans", "mre", "birthday cake", "cake", "cola", "soda",
+        "water bottle", "water", "juice", "food", "bread", "apple", "meat",
+        "steak", "burger", "pizza", "soup", "snack", "energy bar", "ration", "berry"
+    },
+    Backpacks = {
+        "basic backpack", "default backpack", "good backpack", "great backpack",
+        "small backpack", "military backpack", "backpack"
+    },
+    Armor = {
+        "light armor", "medium armor", "heavy armor", "power armor", "riot armor",
+        "military armor", "armor", "gas mask", "birthday hat", "hazmat suit",
+        "helmet", "vest", "kevlar"
+    },
+    Tools = {
+        "repair hammer", "upgrade hammer", "wrench", "military keycard", "keycard",
+        "basic turret", "heavy turret", "vehicle storage", "self-repair device",
+        "plow", "night vision", "flashlight", "binoculars", "radar", "repair kit",
+        "car engine", "car wheel"
+    },
+    Throwables = {
+        "tear gas", "smoke grenade", "flashbang", "molotov", "pipe bomb",
+        "dynamite", "c4", "acid potion", "ice potion", "weakening potion", "grenade"
+    },
+    Guns = {
+        "grenade launcher", "rocket launcher", "explosive crossbow", "ion shotgun",
+        "freeze ray", "ray gun", "railgun", "flamethrower", "tactical shield",
+        "heavy revolver", "heavy sniper", "desert eagle", "combat smg", "assault rifle",
+        "double barrel", "auto shotgun", "submachine gun", "hunting rifle", "machine gun",
+        "plasma rifle", "laser rifle", "ak-47", "ak 47", "aa-12", "aa 12",
+        "medigun", "minigun", "shotgun", "revolver", "pistol", "deagle", "glock",
+        "rifle", "sniper", "svd", "uzi", "smg", "lmg", "scar", "mp5", "p90",
+        "crossbow", "launcher", "gun"
+    },
+    Melees = {
+        "energy blade", "power hammer", "dark scythe", "scorchblade", "scorchlade",
+        "spiked bat", "fire axe", "riot shield", "sledgehammer", "bloodthirster",
+        "chainsaw", "trident", "katana", "crowbar", "hatchet", "scythe", "mace",
+        "machete", "cleaver", "pickaxe", "shovel", "lead pipe", "dagger", "spear",
+        "knife", "sword", "hammer", "axe", "bat", "club", "pan", "melee"
+    },
+    Scrap = {
+        "reactor component", "refined metal", "exhaust pipe", "exhaustpipe",
+        "satellite dish", "metal sheet", "copper wire", "circuit board",
+        "motherboard", "microchip", "engine part", "screws", "screw", "scraps", "scrap",
+        "tray", "spatula", "dumbell", "dumbbell", "bucket", "watch", "tv", "ac",
+        "metal", "wood", "plank", "log", "stone", "rock", "iron", "steel", "copper",
+        "cloth", "fabric", "wire", "tape", "gear", "spring", "pipe", "bolt", "nail"
+    },
 }
 
 local function matchKeywordList(lowerName, listKey)
@@ -452,62 +464,95 @@ local function isFuelObject(itemObj)
     return itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel")
 end
 
-local function classifyDetailedItem(itemObj)
-    if not itemObj then return "Utilities", ESP_COLORS.Utilities end
+local function classifyWikiCategory(itemObj)
+    if not itemObj then return "Tools" end
     local lowerName = string.lower(tostring(itemObj.Name or ""))
     local itemTypeAttr = string.lower(tostring(itemObj:GetAttribute("ItemType") or ""))
     local toolTypeAttr = string.lower(tostring(itemObj:GetAttribute("ToolType") or ""))
     local attachTypeAttr = string.lower(tostring(itemObj:GetAttribute("AttachmentType") or ""))
 
+    -- 1. Fuels (ưu tiên tuyệt đối để luôn dùng cơ chế AdjustBackpack riêng)
     if itemTypeAttr == "fuel" or matchKeywordList(lowerName, "Fuel") then
-        return "Fuel", ESP_COLORS.Fuel
+        return "Fuels"
     end
+    -- 2. Alien Materials (kiểm tra trước Scrap để Alien Crystal / Alien Component không bị lẫn vào Scrap)
+    if matchKeywordList(lowerName, "AlienMaterials") then
+        return "AlienMaterials"
+    end
+    -- 3. Blueprints
     if toolTypeAttr == "blueprint" or matchKeywordList(lowerName, "Blueprints") then
-        return "Blueprints", ESP_COLORS.Blueprints
+        return "Blueprints"
     end
+    -- 4. Batteries
     if matchKeywordList(lowerName, "Batteries") then
-        return "Batteries", ESP_COLORS.Batteries
+        return "Batteries"
     end
-    if itemTypeAttr == "resource" or matchKeywordList(lowerName, "Scrap") then
-        return "Scrap", ESP_COLORS.Scrap
-    end
-    if toolTypeAttr == "medical" or matchKeywordList(lowerName, "Medical") then
-        return "Medical", ESP_COLORS.Medical
-    end
-    if itemTypeAttr == "food" or matchKeywordList(lowerName, "Food") then
-        return "Food", ESP_COLORS.Food
-    end
-    if itemTypeAttr == "armor" or matchKeywordList(lowerName, "Armor") then
-        return "Armor", ESP_COLORS.Armor
-    end
+    -- 5. Ammo (kiểm tra trước Guns để Pistol Ammo không bị nhận nhầm là Pistol)
     if itemTypeAttr == "ammo" or matchKeywordList(lowerName, "Ammo") then
-        return "Ammo", ESP_COLORS.Ammo
+        return "Ammo"
     end
-    if toolTypeAttr == "gun" or matchKeywordList(lowerName, "Gun") then
-        return "Gun", ESP_COLORS.Gun
+    -- 6. Medicals (riêng biệt: Medkit, Advanced Medkit, Bandage)
+    if matchKeywordList(lowerName, "Medicals") then
+        return "Medicals"
     end
-    if toolTypeAttr == "melee" or toolTypeAttr == "throwable" or matchKeywordList(lowerName, "Melee") then
-        return "Melee", ESP_COLORS.Melee
+    -- 7. Compounds (riêng biệt: Compound R/I/S, Recovery Compound...)
+    if matchKeywordList(lowerName, "Compounds") or toolTypeAttr == "medical" then
+        return "Compounds"
     end
-    if itemTypeAttr == "gasmask" or toolTypeAttr == "backpack" or toolTypeAttr == "carattachment" or toolTypeAttr == "upgradehammer" or attachTypeAttr ~= "" or matchKeywordList(lowerName, "Utilities") then
-        return "Utilities", ESP_COLORS.Utilities
+    -- 8. Foods
+    if itemTypeAttr == "food" or matchKeywordList(lowerName, "Foods") then
+        return "Foods"
+    end
+    -- 9. Backpacks
+    if toolTypeAttr == "backpack" or matchKeywordList(lowerName, "Backpacks") then
+        return "Backpacks"
+    end
+    -- 10. Armor & Wearables (Light/Medium/Heavy/Power Armor, Gas Mask, Birthday Hat)
+    if itemTypeAttr == "armor" or itemTypeAttr == "gasmask" or matchKeywordList(lowerName, "Armor") then
+        return "Armor"
+    end
+    -- 11. Tools (kiểm tra trước Melees để Repair Hammer / Wrench không bị nhận nhầm thành Melee)
+    if toolTypeAttr == "carattachment" or toolTypeAttr == "upgradehammer" or attachTypeAttr ~= "" or matchKeywordList(lowerName, "Tools") then
+        return "Tools"
+    end
+    -- 12. Guns (kiểm tra trước Throwables để Grenade Launcher thuộc Guns thay vì Throwables)
+    if toolTypeAttr == "gun" or matchKeywordList(lowerName, "Guns") then
+        return "Guns"
+    end
+    -- 13. Throwables
+    if toolTypeAttr == "throwable" or matchKeywordList(lowerName, "Throwables") then
+        return "Throwables"
+    end
+    -- 14. Melees
+    if toolTypeAttr == "melee" or matchKeywordList(lowerName, "Melees") then
+        return "Melees"
+    end
+    -- 15. Scrap
+    if itemTypeAttr == "resource" or matchKeywordList(lowerName, "Scrap") then
+        return "Scrap"
     end
 
+    return "Tools"
+end
+
+local function classifyDetailedItem(itemObj)
+    local wikiCat = classifyWikiCategory(itemObj)
+    if wikiCat == "Fuels" then return "Fuel", ESP_COLORS.Fuel end
+    if wikiCat == "Blueprints" then return "Blueprints", ESP_COLORS.Blueprints end
+    if wikiCat == "Batteries" then return "Batteries", ESP_COLORS.Batteries end
+    if wikiCat == "Scrap" or wikiCat == "AlienMaterials" then return "Scrap", ESP_COLORS.Scrap end
+    if wikiCat == "Medicals" or wikiCat == "Compounds" then return "Medical", ESP_COLORS.Medical end
+    if wikiCat == "Foods" then return "Food", ESP_COLORS.Food end
+    if wikiCat == "Armor" then return "Armor", ESP_COLORS.Armor end
+    if wikiCat == "Ammo" then return "Ammo", ESP_COLORS.Ammo end
+    if wikiCat == "Guns" then return "Gun", ESP_COLORS.Gun end
+    if wikiCat == "Melees" or wikiCat == "Throwables" then return "Melee", ESP_COLORS.Melee end
     return "Utilities", ESP_COLORS.Utilities
 end
 
 local function classifyLootCategory(itemObj)
-    if isFuelObject(itemObj) then
-        return "Fuels", ESP_COLORS.Fuel
-    end
-    local espCat, col = classifyDetailedItem(itemObj)
-    if espCat == "Scrap" then return "Scraps", col end
-    if espCat == "Batteries" then return "Batteries", col end
-    if espCat == "Food" then return "Food", col end
-    if espCat == "Medical" then return "Medical", col end
-    if espCat == "Blueprints" then return "Blueprints", col end
-    if espCat == "Gun" or espCat == "Melee" then return "Weapons", col end
-    return "Other", col
+    local wikiCat = classifyWikiCategory(itemObj)
+    return wikiCat, (LOOT_COLORS[wikiCat] or ESP_COLORS.Utilities)
 end
 
 -- // NHÂN VẬT & BALO //
@@ -1358,7 +1403,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v48  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v53  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -1703,22 +1748,30 @@ end
 -- ============================================================================
 
 -- // TAB 1: AUTO LOOT //
-addSectionHeader(LootPage, "AUTO LOOT (THEO WIKI & LOG DATA - ĐÃ BỎ FUEL)")
+addSectionHeader(LootPage, "AUTO LOOT (ĐÃ MỞ FUEL - BỎ KIỂM TRA BALO & 10X - GIỮ ZONE)")
 bindConfigToggle(LootPage, "Loot Item (On/Off)", "LootEnabled")
-bindConfigToggle(LootPage, "Loot tất cả item (All Items - Trừ Fuel)", "LootAll")
+bindConfigToggle(LootPage, "Loot tất cả item (All Items - Bao gồm Fuel)", "LootAll")
 bindConfigToggle(LootPage, "Loot theo mục đã chọn (Selected Categories)", "LootByCategory")
 addStepper(LootPage, "Phạm vi nhặt", "PickupRadius", 6, 150, 4, " st")
 addStepper(LootPage, "Độ trễ nhặt", "PickupDelay", 0.02, 1.0, 0.02, "s")
 
-addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC (SCRAPS & PIN CẦN BALO | ARMOR/BALO/GAS MASK GIỚI HẠN 10X)")
+addSectionHeader(LootPage, "DANH SÁCH MỤC LỌC CHUẨN WIKI (CHỌN MỤC NÀO CHỈ LOOT ĐÚNG ITEM MỤC ĐÓ)")
 local lootCatDefs = {
-    { key = "Food",       label = "Đồ ăn (Food, Water, MRE, Beans...)" },
-    { key = "Weapons",    label = "Vũ khí (Gun + Melee + Tear Gas / Grenade...)" },
-    { key = "Medical",    label = "Máu (Medkit, Bandage, Compounds...)" },
-    { key = "Scraps",     label = "Phế liệu (Scraps, Screws, Metal, Alien... - Cần Balo)" },
-    { key = "Batteries",  label = "Pin (Batteries, Battery Pack, Cells... - Cần Balo)" },
-    { key = "Blueprints", label = "Bản vẽ (Blueprints, Landmine, Barbed Wire, Bear Trap)" },
-    { key = "Other",      label = "Khác (Ammo, Gas Mask [10x], Armor [10x], Backpacks [10x], Tools)" },
+    { key = "Medicals",       label = "Medkit & Hồi máu (Medkit, Advanced Medkit, Bandage)" },
+    { key = "Compounds",      label = "Compounds (Compound R, Compound I, Compound S, Recovery)" },
+    { key = "Foods",          label = "Foods (Carrot, Golden Carrot, Bloxy Cola, Bloxiade, Chips, Beans, MRE)" },
+    { key = "Fuels",          label = "Fuels (Fuel, Refined Fuel, Nuclear Fuel - Cơ chế AdjustBackpack)" },
+    { key = "Scrap",          label = "Scrap (Screws, Scrap, Tray, Spatula, Refined Metal, Watch, TV, AC...)" },
+    { key = "Batteries",      label = "Batteries (Battery, Battery Pack, Power Cell...)" },
+    { key = "AlienMaterials", label = "Alien Materials (Yellow/Blue/Green/Purple/Orange Crystal, Alien Component)" },
+    { key = "Ammo",           label = "Ammo (Pistol, Medium, Long, Shells, Ammo Box)" },
+    { key = "Guns",           label = "Guns (Pistol, AK-47, Shotgun, Sniper, AA-12, LMG, Ray Gun, Flamethrower...)" },
+    { key = "Melees",         label = "Melees (Bat, Knife, Crowbar, Katana, Fire Axe, Chainsaw, Energy Blade...)" },
+    { key = "Throwables",     label = "Throwables (Grenade, Molotov, Tear Gas, Flashbang, Pipe Bomb, C4, Potions)" },
+    { key = "Armor",          label = "Armor & Wearables (Light/Medium/Heavy/Power Armor, Gas Mask, Birthday Hat)" },
+    { key = "Backpacks",      label = "Backpacks (Basic/Default Backpack, Good Backpack, Great Backpack)" },
+    { key = "Tools",          label = "Tools (Repair Hammer, Upgrade Hammer, Wrench, Military Keycard...)" },
+    { key = "Blueprints",     label = "Blueprints (Barbed Wire, Landmine, Electric Fence, Bear Trap...)" },
 }
 
 for _, info in ipairs(lootCatDefs) do
@@ -2363,8 +2416,8 @@ local funUIOk, funUIError = pcall(function()
     Instance.new("UICorner", qAdd).CornerRadius = UDim.new(0, 6)
     FunMod.QPlusBtn = qAdd
 
-    addSectionHeader(FunPage, "2. KHUNG 3 TẤM KÍNH / TƯỜNG (2 CẠNH + PHÍA TRÊN)")
-    FunMod.GlassToggleBtn = addButton(FunPage, "3 Tấm kính/tường bao quanh khối: ĐANG BẬT", function() end)
+    addSectionHeader(FunPage, "2. KHUNG 3 TẤM KÍNH / TƯỜNG (ÁP DỤNG CHO TẤT CẢ PART ĐÃ LƯU)")
+    FunMod.GlassToggleBtn = addButton(FunPage, "3 Tấm kính/tường (Tất cả Part): ĐANG BẬT", function() end)
 
     addSectionHeader(FunPage, "3. TINH CHỈNH DÀY / MỎNG / RỘNG / CAO / TỐC ĐỘ PART")
     local function addFunStep(label, propKey, minVal, maxVal, step, fmtStr)
@@ -2500,32 +2553,18 @@ local function shouldLootObject(obj, part)
         return false
     end
 
-    if isFuelObject(obj) then
-        return false
-    end
-
+    -- Giữ nguyên vùng cấm Zone
     if isPositionInAnyZone(part.Position) then
         return false
     end
 
-    if isLimitedEquipBlocked(obj) then
-        return false
-    end
-
-    local cat = classifyLootCategory(obj)
-    local holdingBackpack = isHoldingBackpack()
-    local bypassBackpackForAll = (cfg.LootAll and cfg.NoBackpackMode)
-    local needsBackpack = (cat == "Scraps" or cat == "Batteries")
-
-    if needsBackpack and not holdingBackpack and not bypassBackpackForAll then
-        return false
-    end
-
+    -- Đã mở khóa Fuel, bỏ kiểm tra Balo & bỏ chặn giới hạn 10x cho cả 2 chế độ
     if cfg.LootAll then
         return true
     end
 
     if cfg.LootByCategory then
+        local cat = classifyLootCategory(obj)
         return cfg.LootCategories[cat] == true
     end
 
@@ -2533,6 +2572,15 @@ local function shouldLootObject(obj, part)
 end
 
 local recentItemAttempt = setmetatable({}, { __mode = "k" })
+local droppedItemSpawnedAt = setmetatable({}, { __mode = "k" })
+
+if DroppedItemsFolder then
+    table.insert(Connections, DroppedItemsFolder.ChildAdded:Connect(function(child)
+        if Running and child then
+            droppedItemSpawnedAt[child] = os.clock()
+        end
+    end))
+end
 
 local function triggerDragDetectorIfPresent(rootObj)
     if not rootObj then return end
@@ -2549,12 +2597,22 @@ end
 
 local function executePickup(item, part, hrp)
     local now = os.clock()
-    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.14 then
+    local isFuel = isFuelObject(item)
+    local cooldown = isFuel and 0.18 or 0.06
+    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < cooldown then
         return
     end
     recentItemAttempt[item] = now
 
     recordLimitedEquipAttempt(item)
+
+    -- Fuel chỉ dùng duy nhất AdjustBackpackRemote để tránh xung đột remote làm bốc hơi Fuel
+    if isFuel then
+        if cfg.UseBackpackRemote and AdjustBackpackRemote then
+            pcall(function() AdjustBackpackRemote:FireServer(item) end)
+        end
+        return
+    end
 
     local targets = { item }
     if item.Parent and item.Parent ~= DroppedItemsFolder and (item.Parent:IsA("Model") or item.Parent:IsA("Tool")) then
@@ -2613,15 +2671,19 @@ task.spawn(function()
             if hrp and DroppedItemsFolder then
                 local items = collectDroppedItems()
                 local batchCount = 0
+                local nowLoop = os.clock()
                 for _, item in ipairs(items) do
                     local part = getTargetPart(item)
-                    if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
-                        if shouldLootObject(item, part) then
+                    if part and part.Parent then
+                        local dist = (hrp.Position - part.Position).Magnitude
+                        local spawnedAt = droppedItemSpawnedAt[item]
+                        local isJustDroppedNearPlayer = spawnedAt and (nowLoop - spawnedAt) < 0.75 and dist < 6
+                        if dist <= cfg.PickupRadius and not isJustDroppedNearPlayer and shouldLootObject(item, part) then
                             executePickup(item, part, hrp)
                             batchCount = batchCount + 1
-                            if batchCount >= 12 then
+                            if batchCount >= 20 then
                                 batchCount = 0
-                                task.wait(0.02)
+                                task.wait(0.01)
                             end
                         end
                     end
@@ -3829,32 +3891,65 @@ local _ = (function()
         return p
     end
 
-    local function snapNearby(e)
+    local function snapNearby(e, cursorPos)
         if not FunMod.AutoSnapJoints or not e then return nil end
-        local thresh = math.max(4.5, e.width * 0.65)
+        local thresh = math.max(12.0, e.width * 1.25)
         local h1, t1 = headTail(e)
+        local refPos = cursorPos or e.cf.Position
         local best, bestD = nil, thresh
 
         for _, other in ipairs(FunMod.Items) do
             if other.id ~= e.id and other.floorPart and other.floorPart.Parent then
                 local h2, t2 = headTail(other)
-                local d1 = (t1 - h2).Magnitude
-                if d1 < bestD then bestD = d1; best = { m = "th", target = other, a = h2 } end
-                local d2 = (h1 - t2).Magnitude
-                if d2 < bestD then bestD = d2; best = { m = "ht", target = other, a = t2 } end
+                -- Ưu tiên khớp vào Đầu A (h2) của tấm cũ khi trỏ chuột hoặc đuôi B lại gần
+                local dHead = math.min((t1 - h2).Magnitude, (refPos - h2).Magnitude)
+                if dHead < bestD then
+                    bestD = dHead
+                    best = { m = "th", target = other, a = h2 }
+                end
+                -- Khớp vào Đuôi B (t2) của tấm cũ khi trỏ chuột hoặc đầu A lại gần
+                local dTail = math.min((h1 - t2).Magnitude, (refPos - t2).Magnitude)
+                if dTail < bestD then
+                    bestD = dTail
+                    best = { m = "ht", target = other, a = t2 }
+                end
             end
         end
 
         if best then
             local rot = e.cf.Rotation
+            local dir2 = Vector3.new(rot.LookVector.X, 0, rot.LookVector.Z)
+            dir2 = (dir2.Magnitude > 0.01) and dir2.Unit or Vector3.new(0, 0, -1)
+
+            local otherRot = best.target.cf.Rotation
+            local dir1 = Vector3.new(otherRot.LookVector.X, 0, otherRot.LookVector.Z)
+            dir1 = (dir1.Magnitude > 0.01) and dir1.Unit or Vector3.new(0, 0, -1)
+
             local halfL = e.length * 0.5
-            local yB = best.a.Y - e.thickness * 0.5
-            if best.m == "th" then
-                e.cf = CFrame.new(Vector3.new(best.a.X, yB, best.a.Z) + rot.LookVector * halfL) * rot
-                e.snappedTo = "Khớp B->A " .. best.target.name
+            local yB = best.target.cf.Position.Y
+            local dot = dir1:Dot(dir2)
+            local anchor = Vector3.new(best.a.X, yB, best.a.Z)
+
+            if math.abs(dot) < 0.35 then
+                -- Góc vuông 90°: căn mép khít chữ L không đè lên nhau
+                if best.m == "th" then
+                    local pos = anchor + dir1 * (e.width * 0.5) + dir2 * (halfL - best.target.width * 0.5)
+                    e.cf = CFrame.new(pos) * rot
+                    e.snappedTo = "Khớp góc 90° -> A " .. best.target.name
+                else
+                    local pos = anchor - dir1 * (e.width * 0.5) - dir2 * (halfL - best.target.width * 0.5)
+                    e.cf = CFrame.new(pos) * rot
+                    e.snappedTo = "Khớp góc 90° -> B " .. best.target.name
+                end
             else
-                e.cf = CFrame.new(Vector3.new(best.a.X, yB, best.a.Z) - rot.LookVector * halfL) * rot
-                e.snappedTo = "Khớp A->B " .. best.target.name
+                -- Thẳng hàng: nối khít B -> A hoặc A -> B không chồng đè
+                if best.m == "th" then
+                    e.cf = CFrame.new(anchor + dir2 * halfL) * rot
+                    e.snappedTo = "Khớp B->A " .. best.target.name
+                else
+                    e.cf = CFrame.new(anchor - dir2 * halfL) * rot
+                    e.snappedTo = "Khớp A->B " .. best.target.name
+                end
             end
             return e.snappedTo
         end
@@ -3902,39 +3997,165 @@ local _ = (function()
             end
         end
 
-        if e.hasEnclosure then
-            if not e.enclosureParts or #e.enclosureParts < 3 then
-                if e.enclosureParts then
-                    for _, gp in ipairs(e.enclosureParts) do if gp and gp.Parent then gp:Destroy() end end
-                end
-                e.enclosureParts = {}
-                for i = 1, 3 do
-                    local gp = Instance.new("Part")
-                    gp.Anchored = true; gp.Material = Enum.Material.ForceField; gp.Parent = FunMod.Folder
-                    table.insert(e.enclosureParts, gp)
-                end
+        if e.enclosureParts then
+            for _, gp in ipairs(e.enclosureParts) do
+                if gp and gp.Parent then pcall(function() gp:Destroy() end) end
             end
+            e.enclosureParts = {}
+        end
+
+        if e.hasEnclosure then
             local wt, h = 0.45, e.wallHeight
             local hw = e.width * 0.5 + wt * 0.5
+            local halfL = e.length * 0.5
             local bY = e.thickness
-            e.enclosureParts[1].Size = Vector3.new(wt, h, e.length)
-            e.enclosureParts[1].CFrame = e.cf * CFrame.new(-hw, bY + h * 0.5, 0)
-            e.enclosureParts[2].Size = Vector3.new(wt, h, e.length)
-            e.enclosureParts[2].CFrame = e.cf * CFrame.new(hw, bY + h * 0.5, 0)
-            e.enclosureParts[3].Size = Vector3.new(e.width + wt * 2, wt, e.length)
-            e.enclosureParts[3].CFrame = e.cf * CFrame.new(0, bY + h + wt * 0.5, 0)
-            for idxG, gp in ipairs(e.enclosureParts) do
+
+            local function clipSegToBox2D(x0, z0, x1, z1, bx, bz)
+                local dx, dz = x1 - x0, z1 - z0
+                local t0, t1 = 0, 1
+                local checks = {
+                    { -dx, x0 + bx },
+                    {  dx, bx - x0 },
+                    { -dz, z0 + bz },
+                    {  dz, bz - z0 },
+                }
+                for _, c in ipairs(checks) do
+                    local pC, qC = c[1], c[2]
+                    if math.abs(pC) < 1e-6 then
+                        if qC < 0 then return nil end
+                    else
+                        local r = qC / pC
+                        if pC < 0 then
+                            if r > t1 then return nil end
+                            if r > t0 then t0 = r end
+                        else
+                            if r < t0 then return nil end
+                            if r < t1 then t1 = r end
+                        end
+                    end
+                end
+                if t0 <= t1 then return t0, t1 end
+                return nil
+            end
+
+            local function subtractSegInterval(list, cutA, cutB)
+                local out = {}
+                for _, iv in ipairs(list) do
+                    local a, b = iv[1], iv[2]
+                    if cutB <= a or cutA >= b then
+                        table.insert(out, { a, b })
+                    else
+                        if cutA > a + 0.18 then table.insert(out, { a, cutA }) end
+                        if cutB < b - 0.18 then table.insert(out, { cutB, b }) end
+                    end
+                end
+                return out
+            end
+
+            local function spawnGlassPart(sizeVec, cfVal, isRoof)
+                local gp = Instance.new("Part")
+                gp.Anchored = true
+                gp.Material = Enum.Material.ForceField
+                gp.Size = sizeVec
+                gp.CFrame = cfVal
                 if hid then
-                    gp.Transparency = 1; gp.CanCollide = false; gp.CanTouch = false; gp.CanQuery = false
+                    gp.Transparency = 1
+                    gp.CanCollide = false
+                    gp.CanTouch = false
+                    gp.CanQuery = false
                 else
-                    gp.Transparency = (idxG == 3) and 0.82 or 0.65
-                    gp.CanCollide = true; gp.CanTouch = false; gp.CanQuery = false
+                    gp.Transparency = isRoof and 0.82 or 0.65
+                    gp.CanCollide = true
+                    gp.CanTouch = false
+                    gp.CanQuery = false
                     gp.Color = sel and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(56, 189, 248)
                 end
+                gp.Parent = FunMod.Folder
+                table.insert(e.enclosureParts, gp)
             end
-        elseif e.enclosureParts then
-            for _, gp in ipairs(e.enclosureParts) do if gp and gp.Parent then gp:Destroy() end end
-            e.enclosureParts = {}
+
+            -- Tự động cắt khe hở trên 2 tấm kính cạnh khi giao/nối với bất kỳ Part nào khác (góc 90°, vòng tròn, ngã ba...)
+            local hasTailCornerCut = false
+            for _, sideX in ipairs({ -hw, hw }) do
+                local w0 = e.cf:PointToWorldSpace(Vector3.new(sideX, 0, -halfL))
+                local w1 = e.cf:PointToWorldSpace(Vector3.new(sideX, 0,  halfL))
+                local intervals = { { -halfL, halfL } }
+
+                for _, other in ipairs(FunMod.Items) do
+                    if other.id ~= e.id and other.floorPart and other.floorPart.Parent then
+                        if math.abs(other.cf.Position.Y - e.cf.Position.Y) <= math.max(h, other.wallHeight or h) + 2.0 then
+                            local o0 = other.cf:PointToObjectSpace(w0)
+                            local o1 = other.cf:PointToObjectSpace(w1)
+                            local bx = other.width * 0.5 + 0.05
+                            local bz = other.length * 0.5 + wt + 0.85
+                            local t0, t1 = clipSegToBox2D(o0.X, o0.Z, o1.X, o1.Z, bx, bz)
+                            if t0 and t1 then
+                                local cutA = -halfL + t0 * e.length
+                                local cutB = -halfL + t1 * e.length
+                                if cutB >= halfL - 0.5 then
+                                    hasTailCornerCut = true
+                                end
+                                intervals = subtractSegInterval(intervals, cutA, cutB)
+                            end
+                        end
+                    end
+                end
+
+                for _, iv in ipairs(intervals) do
+                    local segLen = iv[2] - iv[1]
+                    if segLen >= 0.25 then
+                        local segMidZ = (iv[1] + iv[2]) * 0.5
+                        spawnGlassPart(
+                            Vector3.new(wt, h, segLen),
+                            e.cf * CFrame.new(sideX, bY + h * 0.5, segMidZ),
+                            false
+                        )
+                    end
+                end
+            end
+
+            -- Nếu góc cua 90° nằm ở Đuôi B, tự đóng kín mép kính góc ngoài (nhưng vẫn tự cắt nếu có Part khác nối vào Đuôi B)
+            if hasTailCornerCut then
+                local tw0 = e.cf:PointToWorldSpace(Vector3.new(-e.width * 0.5, 0, halfL + wt * 0.5))
+                local tw1 = e.cf:PointToWorldSpace(Vector3.new( e.width * 0.5, 0, halfL + wt * 0.5))
+                local tIntervals = { { -e.width * 0.5, e.width * 0.5 } }
+
+                for _, other in ipairs(FunMod.Items) do
+                    if other.id ~= e.id and other.floorPart and other.floorPart.Parent then
+                        if math.abs(other.cf.Position.Y - e.cf.Position.Y) <= math.max(h, other.wallHeight or h) + 2.0 then
+                            local o0 = other.cf:PointToObjectSpace(tw0)
+                            local o1 = other.cf:PointToObjectSpace(tw1)
+                            local bx = other.width * 0.5 + 0.05
+                            local bz = other.length * 0.5 + wt + 0.85
+                            local t0, t1 = clipSegToBox2D(o0.X, o0.Z, o1.X, o1.Z, bx, bz)
+                            if t0 and t1 then
+                                local cutA = -e.width * 0.5 + t0 * e.width
+                                local cutB = -e.width * 0.5 + t1 * e.width
+                                tIntervals = subtractSegInterval(tIntervals, cutA, cutB)
+                            end
+                        end
+                    end
+                end
+
+                for _, iv in ipairs(tIntervals) do
+                    local segW = iv[2] - iv[1]
+                    if segW >= 0.25 then
+                        local segMidX = (iv[1] + iv[2]) * 0.5
+                        spawnGlassPart(
+                            Vector3.new(segW + wt * 2, h, wt),
+                            e.cf * CFrame.new(segMidX, bY + h * 0.5, halfL + wt * 0.5),
+                            false
+                        )
+                    end
+                end
+            end
+
+            -- Tấm kính trần phía trên
+            spawnGlassPart(
+                Vector3.new(e.width + wt * 2, wt, e.length),
+                e.cf * CFrame.new(0, bY + h + wt * 0.5, 0),
+                true
+            )
         end
     end
 
@@ -3961,7 +4182,7 @@ local _ = (function()
             FunMod.QuickKeyQBtn.BackgroundColor3 = Color3.fromRGB(2, 132, 199)
         end
         local sel = findById(FunMod.SelectedId)
-        local deg = sel and (sel.yawDeg or FunMod.YawDeg) or FunMod.YawDeg
+        local deg = FunMod.CreateModeActive and FunMod.YawDeg or (sel and (sel.yawDeg or FunMod.YawDeg) or FunMod.YawDeg)
         FunMod.RotateRBtn.Text = string.format("Xoay góc [R]: %d°  |  Mặc định dài cố định: %.1f st", deg, FunMod.DefaultPartLength)
         FunMod.QuickLenValLbl.Text = string.format("Dài khối tạo nhanh: %.1f st", FunMod.QuickPartLength)
         if FunMod.SyncThick then FunMod.SyncThick() end
@@ -4021,8 +4242,6 @@ local _ = (function()
 
             bSel.MouseButton1Click:Connect(function()
                 FunMod.SelectedId = e.id
-                FunMod.AddGlassEnclosure = e.hasEnclosure
-                FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường bao quanh khối: ĐANG BẬT" or "3 Tấm kính/tường bao quanh khối: ĐANG TẮT"
                 refreshAll(); syncUI(); rebuildList()
             end)
 
@@ -4039,7 +4258,7 @@ local _ = (function()
 
     getgenv().SAR_FunSetProp = function(k, v)
         local sel = findById(FunMod.SelectedId)
-        if sel then sel[k] = v; applyEntry(sel) end
+        if sel then sel[k] = v; refreshAll() end
     end
     getgenv().SAR_FunRefreshSavedUI = rebuildList
     getgenv().SAR_FunCleanup = function()
@@ -4092,8 +4311,8 @@ local _ = (function()
         }
         table.insert(FunMod.Items, e)
         FunMod.SelectedId = id
-        local snapMsg = snapNearby(e)
-        applyEntry(e); rebuildList(); syncUI()
+        local snapMsg = snapNearby(e, wp)
+        refreshAll(); rebuildList(); syncUI()
         return e, snapMsg
     end
 
@@ -4113,12 +4332,20 @@ local _ = (function()
             FunMod.StatusLbl.Text = "Tạo Part đang OFF — không thể dùng phím R!"
             return
         end
+        -- Nếu đang bật chế độ tạo [Q]: chỉ xoay tấm Ghost chuẩn bị đặt, KHÔNG xoay tấm đã đặt trước đó
+        if FunMod.CreateModeActive then
+            FunMod.YawDeg = (FunMod.YawDeg + FunMod.RotateStepDeg) % 360
+            syncUI()
+            FunMod.StatusLbl.Text = string.format("Đã xoay hướng đặt mới [R]: %d° (tấm cũ giữ nguyên)", FunMod.YawDeg)
+            return
+        end
+        -- Nếu đã tắt chế độ tạo [Q]: xoay tấm đang được chọn trong danh sách
         FunMod.YawDeg = (FunMod.YawDeg + FunMod.RotateStepDeg) % 360
         local sel = findById(FunMod.SelectedId)
         if sel then
             sel.yawDeg = (sel.yawDeg + FunMod.RotateStepDeg) % 360
             sel.cf = CFrame.new(sel.cf.Position) * CFrame.Angles(0, math.rad(sel.yawDeg), 0)
-            snapNearby(sel); applyEntry(sel)
+            snapNearby(sel); refreshAll()
         end
         syncUI()
     end
@@ -4142,9 +4369,11 @@ local _ = (function()
     end)
     FunMod.GlassToggleBtn.MouseButton1Click:Connect(function()
         FunMod.AddGlassEnclosure = not FunMod.AddGlassEnclosure
-        FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường bao quanh khối: ĐANG BẬT" or "3 Tấm kính/tường bao quanh khối: ĐANG TẮT"
-        local sel = findById(FunMod.SelectedId)
-        if sel then sel.hasEnclosure = FunMod.AddGlassEnclosure; applyEntry(sel) end
+        FunMod.GlassToggleBtn.Text = FunMod.AddGlassEnclosure and "3 Tấm kính/tường (Tất cả Part): ĐANG BẬT" or "3 Tấm kính/tường (Tất cả Part): ĐANG TẮT"
+        for _, entry in ipairs(FunMod.Items) do
+            entry.hasEnclosure = FunMod.AddGlassEnclosure
+        end
+        refreshAll()
     end)
     FunMod.HideAllFunBtn.MouseButton1Click:Connect(function()
         FunMod.HideAll = not FunMod.HideAll
@@ -4195,7 +4424,9 @@ local _ = (function()
                 end
                 if not FunMod.GhostHead then FunMod.GhostHead = makeMarker("A (ĐẦU)", Color3.fromRGB(74, 222, 128)) end
                 if not FunMod.GhostTail then FunMod.GhostTail = makeMarker("B (ĐUÔI)", Color3.fromRGB(251, 146, 60)) end
-                local tmp = { cf = CFrame.new(wp.X, wp.Y, wp.Z) * CFrame.Angles(0, math.rad(FunMod.YawDeg), 0), length = FunMod.DefaultPartLength, width = FunMod.PartWidth, thickness = FunMod.PartThickness }
+                local tmp = { id = -1, cf = CFrame.new(wp.X, wp.Y, wp.Z) * CFrame.Angles(0, math.rad(FunMod.YawDeg), 0), length = FunMod.DefaultPartLength, width = FunMod.PartWidth, thickness = FunMod.PartThickness }
+                local snapped = snapNearby(tmp, wp)
+                FunMod.GhostPart.Color = snapped and Color3.fromRGB(74, 222, 128) or Color3.fromRGB(56, 189, 248)
                 FunMod.GhostPart.Size = Vector3.new(tmp.width, math.max(0.25, tmp.thickness), tmp.length)
                 FunMod.GhostPart.CFrame = tmp.cf * CFrame.new(0, tmp.thickness * 0.5, 0)
                 local hP, tP = headTail(tmp)
@@ -4294,4 +4525,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v48] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v53] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
