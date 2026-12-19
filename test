@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v49.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
+-- SAR_Hub_v50.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
 --                     + Keep Zone Exclusion Only (All Items / Selected Categories)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -1339,7 +1339,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v49  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v50  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -2501,6 +2501,15 @@ local function shouldLootObject(obj, part)
 end
 
 local recentItemAttempt = setmetatable({}, { __mode = "k" })
+local droppedItemSpawnedAt = setmetatable({}, { __mode = "k" })
+
+if DroppedItemsFolder then
+    table.insert(Connections, DroppedItemsFolder.ChildAdded:Connect(function(child)
+        if Running and child then
+            droppedItemSpawnedAt[child] = os.clock()
+        end
+    end))
+end
 
 local function triggerDragDetectorIfPresent(rootObj)
     if not rootObj then return end
@@ -2517,12 +2526,22 @@ end
 
 local function executePickup(item, part, hrp)
     local now = os.clock()
-    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < 0.14 then
+    local isFuel = isFuelObject(item)
+    local cooldown = isFuel and 0.45 or 0.14
+    if recentItemAttempt[item] and (now - recentItemAttempt[item]) < cooldown then
         return
     end
     recentItemAttempt[item] = now
 
     recordLimitedEquipAttempt(item)
+
+    -- Fuel chỉ dùng duy nhất AdjustBackpackRemote để tránh xung đột remote làm bốc hơi Fuel
+    if isFuel then
+        if cfg.UseBackpackRemote and AdjustBackpackRemote then
+            pcall(function() AdjustBackpackRemote:FireServer(item) end)
+        end
+        return
+    end
 
     local targets = { item }
     if item.Parent and item.Parent ~= DroppedItemsFolder and (item.Parent:IsA("Model") or item.Parent:IsA("Tool")) then
@@ -2581,10 +2600,14 @@ task.spawn(function()
             if hrp and DroppedItemsFolder then
                 local items = collectDroppedItems()
                 local batchCount = 0
+                local nowLoop = os.clock()
                 for _, item in ipairs(items) do
                     local part = getTargetPart(item)
-                    if part and part.Parent and (hrp.Position - part.Position).Magnitude <= cfg.PickupRadius then
-                        if shouldLootObject(item, part) then
+                    if part and part.Parent then
+                        local dist = (hrp.Position - part.Position).Magnitude
+                        local spawnedAt = droppedItemSpawnedAt[item]
+                        local isJustDroppedNearPlayer = spawnedAt and (nowLoop - spawnedAt) < 1.0 and dist < 8
+                        if dist <= cfg.PickupRadius and not isJustDroppedNearPlayer and shouldLootObject(item, part) then
                             executePickup(item, part, hrp)
                             batchCount = batchCount + 1
                             if batchCount >= 12 then
@@ -4262,4 +4285,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v49] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v50] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
