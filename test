@@ -1,5 +1,5 @@
 -- ============================================================================
--- SAR_Hub_v52.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
+-- SAR_Hub_v54.lua - Galaxy Dark UI + Full Wiki/Log Auto Loot (Fuel Unlocked, No 10x Limit, No Backpack Check)
 --                     + Keep Zone Exclusion Only (All Items / Selected Categories)
 --                     + Instant Full-Map ESP + Clean Kill Aura
 --                     + Linked Speed Hack + Pulse Speed Boost + Zone
@@ -1403,7 +1403,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -96, 1, 0)
 Title.Position = UDim2.new(0, 16, 0, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "SAR HUB v52  |  GALAXY DARK EDITION"
+Title.Text = "SAR HUB v54  |  GALAXY DARK EDITION"
 Title.TextColor3 = Color3.fromRGB(125, 211, 252)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 16
@@ -3942,13 +3942,14 @@ local _ = (function()
                     e.snappedTo = "Khớp góc 90° -> B " .. best.target.name
                 end
             else
-                -- Thẳng hàng: nối khít B -> A hoặc A -> B không chồng đè
+                -- Thẳng hàng: luôn đồng bộ cùng hướng chảy với tấm gốc (Đầu A -> Đuôi B), tuyệt đối không nối Đầu-Đầu
+                e.yawDeg = best.target.yawDeg or e.yawDeg
                 if best.m == "th" then
-                    e.cf = CFrame.new(anchor + dir2 * halfL) * rot
-                    e.snappedTo = "Khớp B->A " .. best.target.name
+                    e.cf = CFrame.new(anchor + dir1 * halfL) * otherRot
+                    e.snappedTo = "Khớp thẳng B->A " .. best.target.name
                 else
-                    e.cf = CFrame.new(anchor - dir2 * halfL) * rot
-                    e.snappedTo = "Khớp A->B " .. best.target.name
+                    e.cf = CFrame.new(anchor - dir1 * halfL) * otherRot
+                    e.snappedTo = "Khớp thẳng A->B " .. best.target.name
                 end
             end
             return e.snappedTo
@@ -3997,39 +3998,162 @@ local _ = (function()
             end
         end
 
-        if e.hasEnclosure then
-            if not e.enclosureParts or #e.enclosureParts < 3 then
-                if e.enclosureParts then
-                    for _, gp in ipairs(e.enclosureParts) do if gp and gp.Parent then gp:Destroy() end end
-                end
-                e.enclosureParts = {}
-                for i = 1, 3 do
-                    local gp = Instance.new("Part")
-                    gp.Anchored = true; gp.Material = Enum.Material.ForceField; gp.Parent = FunMod.Folder
-                    table.insert(e.enclosureParts, gp)
-                end
+        if e.enclosureParts then
+            for _, gp in ipairs(e.enclosureParts) do
+                if gp and gp.Parent then pcall(function() gp:Destroy() end) end
             end
+            e.enclosureParts = {}
+        end
+
+        if e.hasEnclosure then
             local wt, h = 0.45, e.wallHeight
             local hw = e.width * 0.5 + wt * 0.5
+            local halfL = e.length * 0.5
             local bY = e.thickness
-            e.enclosureParts[1].Size = Vector3.new(wt, h, e.length)
-            e.enclosureParts[1].CFrame = e.cf * CFrame.new(-hw, bY + h * 0.5, 0)
-            e.enclosureParts[2].Size = Vector3.new(wt, h, e.length)
-            e.enclosureParts[2].CFrame = e.cf * CFrame.new(hw, bY + h * 0.5, 0)
-            e.enclosureParts[3].Size = Vector3.new(e.width + wt * 2, wt, e.length)
-            e.enclosureParts[3].CFrame = e.cf * CFrame.new(0, bY + h + wt * 0.5, 0)
-            for idxG, gp in ipairs(e.enclosureParts) do
+
+            local function clipSegToBox2D(x0, z0, x1, z1, bx, bz)
+                local dx, dz = x1 - x0, z1 - z0
+                local t0, t1 = 0, 1
+                local checks = {
+                    { -dx, x0 + bx },
+                    {  dx, bx - x0 },
+                    { -dz, z0 + bz },
+                    {  dz, bz - z0 },
+                }
+                for _, c in ipairs(checks) do
+                    local pC, qC = c[1], c[2]
+                    if math.abs(pC) < 1e-6 then
+                        if qC < 0 then return nil end
+                    else
+                        local r = qC / pC
+                        if pC < 0 then
+                            if r > t1 then return nil end
+                            if r > t0 then t0 = r end
+                        else
+                            if r < t0 then return nil end
+                            if r < t1 then t1 = r end
+                        end
+                    end
+                end
+                if t0 <= t1 then return t0, t1 end
+                return nil
+            end
+
+            local function subtractSegInterval(list, cutA, cutB)
+                local out = {}
+                for _, iv in ipairs(list) do
+                    local a, b = iv[1], iv[2]
+                    if cutB <= a or cutA >= b then
+                        table.insert(out, { a, b })
+                    else
+                        if cutA > a + 0.18 then table.insert(out, { a, cutA }) end
+                        if cutB < b - 0.18 then table.insert(out, { cutB, b }) end
+                    end
+                end
+                return out
+            end
+
+            local function spawnGlassPart(sizeVec, cfVal, isRoof)
+                local gp = Instance.new("Part")
+                gp.Anchored = true
+                gp.Material = Enum.Material.ForceField
+                gp.Size = sizeVec
+                gp.CFrame = cfVal
                 if hid then
-                    gp.Transparency = 1; gp.CanCollide = false; gp.CanTouch = false; gp.CanQuery = false
+                    gp.Transparency = 1
+                    gp.CanCollide = false
+                    gp.CanTouch = false
+                    gp.CanQuery = false
                 else
-                    gp.Transparency = (idxG == 3) and 0.82 or 0.65
-                    gp.CanCollide = true; gp.CanTouch = false; gp.CanQuery = false
+                    gp.Transparency = isRoof and 0.82 or 0.65
+                    gp.CanCollide = true
+                    gp.CanTouch = false
+                    gp.CanQuery = false
                     gp.Color = sel and Color3.fromRGB(250, 204, 21) or Color3.fromRGB(56, 189, 248)
                 end
+                gp.Parent = FunMod.Folder
+                table.insert(e.enclosureParts, gp)
             end
-        elseif e.enclosureParts then
-            for _, gp in ipairs(e.enclosureParts) do if gp and gp.Parent then gp:Destroy() end end
-            e.enclosureParts = {}
+
+            -- 1. Cắt khe hở cho 2 tấm kính cạnh (Trái -hw, Phải +hw) khi tiếp xúc bất kỳ tấm Part nào khác
+            for _, sideX in ipairs({ -hw, hw }) do
+                local w0 = e.cf:PointToWorldSpace(Vector3.new(sideX, 0, -halfL))
+                local w1 = e.cf:PointToWorldSpace(Vector3.new(sideX, 0,  halfL))
+                local intervals = { { -halfL, halfL } }
+
+                for _, other in ipairs(FunMod.Items) do
+                    if other.id ~= e.id and other.floorPart and other.floorPart.Parent then
+                        if math.abs(other.cf.Position.Y - e.cf.Position.Y) <= math.max(h, other.wallHeight or h) + 2.0 then
+                            local o0 = other.cf:PointToObjectSpace(w0)
+                            local o1 = other.cf:PointToObjectSpace(w1)
+                            -- Mở rộng vùng cắt bao gồm cả độ dày kính để xóa sạch mọi đoạn kính chặn lối đi
+                            local bx = other.width * 0.5 + wt + 0.35
+                            local bz = other.length * 0.5 + wt + 0.35
+                            local t0, t1 = clipSegToBox2D(o0.X, o0.Z, o1.X, o1.Z, bx, bz)
+                            if t0 and t1 then
+                                local cutA = -halfL + t0 * e.length
+                                local cutB = -halfL + t1 * e.length
+                                intervals = subtractSegInterval(intervals, cutA, cutB)
+                            end
+                        end
+                    end
+                end
+
+                for _, iv in ipairs(intervals) do
+                    local segLen = iv[2] - iv[1]
+                    if segLen >= 0.25 then
+                        local segMidZ = (iv[1] + iv[2]) * 0.5
+                        spawnGlassPart(
+                            Vector3.new(wt, h, segLen),
+                            e.cf * CFrame.new(sideX, bY + h * 0.5, segMidZ),
+                            false
+                        )
+                    end
+                end
+            end
+
+            -- 2. Kính 2 đầu (Đầu A = -halfL - wt/2, Đuôi B = +halfL + wt/2): mặc định kín, tự xóa phần tiếp xúc khi nối tấm khác
+            for _, endZ in ipairs({ -(halfL + wt * 0.5), (halfL + wt * 0.5) }) do
+                local ew0 = e.cf:PointToWorldSpace(Vector3.new(-e.width * 0.5, 0, endZ))
+                local ew1 = e.cf:PointToWorldSpace(Vector3.new( e.width * 0.5, 0, endZ))
+                local eIntervals = { { -e.width * 0.5, e.width * 0.5 } }
+
+                for _, other in ipairs(FunMod.Items) do
+                    if other.id ~= e.id and other.floorPart and other.floorPart.Parent then
+                        if math.abs(other.cf.Position.Y - e.cf.Position.Y) <= math.max(h, other.wallHeight or h) + 2.0 then
+                            local o0 = other.cf:PointToObjectSpace(ew0)
+                            local o1 = other.cf:PointToObjectSpace(ew1)
+                            local bx = other.width * 0.5 + wt + 0.35
+                            local bz = other.length * 0.5 + wt + 0.35
+                            local t0, t1 = clipSegToBox2D(o0.X, o0.Z, o1.X, o1.Z, bx, bz)
+                            if t0 and t1 then
+                                local cutA = -e.width * 0.5 + t0 * e.width
+                                local cutB = -e.width * 0.5 + t1 * e.width
+                                eIntervals = subtractSegInterval(eIntervals, cutA, cutB)
+                            end
+                        end
+                    end
+                end
+
+                for _, iv in ipairs(eIntervals) do
+                    local segW = iv[2] - iv[1]
+                    if segW >= 0.25 then
+                        local segMidX = (iv[1] + iv[2]) * 0.5
+                        spawnGlassPart(
+                            Vector3.new(segW + wt * 2, h, wt),
+                            e.cf * CFrame.new(segMidX, bY + h * 0.5, endZ),
+                            false
+                        )
+                    end
+                end
+            end
+
+            -- Tấm kính trần phía trên
+            spawnGlassPart(
+                Vector3.new(e.width + wt * 2, wt, e.length),
+                e.cf * CFrame.new(0, bY + h + wt * 0.5, 0),
+                true
+            )
         end
     end
 
@@ -4132,7 +4256,7 @@ local _ = (function()
 
     getgenv().SAR_FunSetProp = function(k, v)
         local sel = findById(FunMod.SelectedId)
-        if sel then sel[k] = v; applyEntry(sel) end
+        if sel then sel[k] = v; refreshAll() end
     end
     getgenv().SAR_FunRefreshSavedUI = rebuildList
     getgenv().SAR_FunCleanup = function()
@@ -4186,7 +4310,7 @@ local _ = (function()
         table.insert(FunMod.Items, e)
         FunMod.SelectedId = id
         local snapMsg = snapNearby(e, wp)
-        applyEntry(e); rebuildList(); syncUI()
+        refreshAll(); rebuildList(); syncUI()
         return e, snapMsg
     end
 
@@ -4219,7 +4343,7 @@ local _ = (function()
         if sel then
             sel.yawDeg = (sel.yawDeg + FunMod.RotateStepDeg) % 360
             sel.cf = CFrame.new(sel.cf.Position) * CFrame.Angles(0, math.rad(sel.yawDeg), 0)
-            snapNearby(sel); applyEntry(sel)
+            snapNearby(sel); refreshAll()
         end
         syncUI()
     end
@@ -4399,4 +4523,4 @@ if not loadedSavedConfig and cfg.AutoSave then
     pcall(saveConfigNow)
 end
 
-print("[SAR Hub v52] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
+print("[SAR Hub v54] Galaxy Dark UI Loaded for UserId: " .. tostring(LocalPlayer.UserId))
